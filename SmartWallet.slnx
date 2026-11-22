@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="SmartWallet.API/SmartWallet.API.csproj" />
+  <Project Path="SmartWallet.Application/SmartWallet.Application.csproj" />
+  <Project Path="SmartWallet.Domain/SmartWallet.Domain.csproj" />
+  <Project Path="SmartWallet.Infrastructure/SmartWallet.Infrastructure.csproj" />
+  <Project Path="SmartWallet.IntegrationTests/SmartWallet.IntegrationTests.csproj" />
+  <Project Path="SmartWallet.UnitTests/SmartWallet.UnitTests.csproj" />
+</Solution>
