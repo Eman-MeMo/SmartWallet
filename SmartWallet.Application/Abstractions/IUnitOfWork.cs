@@ -7,6 +7,8 @@ public interface IUnitOfWork
 {
     IUserRepository Users { get; }
     IGenericRepository<Currency> Currencies { get; }
+    IGenericRepository<Wallet> Wallets { get; }
 
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 }
+

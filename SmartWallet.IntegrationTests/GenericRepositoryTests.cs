@@ -19,6 +19,7 @@ public class GenericRepositoryTests
         public Task<IReadOnlyList<string>> AddAsync(AppUser user, string password, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<AppUser?> GetByEmailAsync(string email, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool> CheckPasswordAsync(AppUser user, string password, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<IReadOnlyList<string>> GetRolesAsync(Guid userId, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
         public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
     [Fact]
@@ -30,7 +31,7 @@ public class GenericRepositoryTests
         await using var context = new SmartWalletContext(options);
         await context.Database.EnsureCreatedAsync();
         Assert.Throws<InvalidOperationException>(() => new GenericRepository<AppUser>(context));
-        var unitOfWork = new UnitOfWork(context, new UnusedUsers(), new GenericRepository<Currency>(context));
+        var unitOfWork = new UnitOfWork(context, new UnusedUsers(), new GenericRepository<Currency>(context), new GenericRepository<Wallet>(context));
         var currencies = unitOfWork.Currencies;
         Assert.Same(currencies, unitOfWork.Currencies);
 
@@ -49,6 +50,8 @@ public class GenericRepositoryTests
         Assert.Equal(0, await observer.Currency.CountAsync());
     }
 }
+
+
 
 
 

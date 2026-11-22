@@ -14,6 +14,9 @@ using SmartWallet.Application.Authentication;
 using SmartWallet.Application.Registration.Services;
 using SmartWallet.Domain.Entities;
 using SmartWallet.Infrastructure.Data;
+using SmartWallet.Infrastructure.Email;
+using SmartWallet.Infrastructure.Authentication;
+using SmartWallet.Infrastructure.Verification;
 using SmartWallet.Infrastructure.Repositories;
 
 namespace SmartWallet.API;
@@ -24,13 +27,20 @@ public partial class Program
         var builder = WebApplication.CreateBuilder(args);
         builder.Services.AddControllersWithViews();
         builder.Services.AddOpenApi();
+        builder.Services.AddEndpointsApiExplorer();
+        builder.Services.AddSwaggerGen();
         builder.Services.AddDbContext<SmartWalletContext>(o => o.UseSqlServer(builder.Configuration.GetConnectionString("SmartWallet") ?? throw new InvalidOperationException("Connection string 'SmartWallet' is required.")));
-        builder.Services.AddIdentityCore<AppUser>(o => { o.User.RequireUniqueEmail = true; o.Password.RequiredLength = 8; }).AddEntityFrameworkStores<SmartWalletContext>();
+        builder.Services.AddIdentityCore<AppUser>(o => { o.User.RequireUniqueEmail = true; o.Password.RequiredLength = 8; }).AddEntityFrameworkStores<SmartWalletContext>().AddDefaultTokenProviders();
         builder.Services.AddScoped<IUserStore<AppUser>>(sp => new UserStore<AppUser, IdentityRole<Guid>, SmartWalletContext, Guid>(sp.GetRequiredService<SmartWalletContext>()) { AutoSaveChanges = false });
         builder.Services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
         builder.Services.AddScoped<IUserRepository, UserRepository>();
         builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
         builder.Services.AddScoped<IRegistrationService, RegistrationService>();
+        builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("EmailSettings"));
+        builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
+        builder.Services.AddScoped<IEmailVerificationService, EmailVerificationService>();
+        builder.Services.AddScoped<IAccountSecurityService, AccountSecurityService>();
+        builder.Services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = TimeSpan.FromMinutes(30));
         builder.Services.AddScoped<ILoginService, LoginService>();
         builder.Services.AddScoped<JwtTokenService>();
         builder.Services.AddAntiforgery(options =>
@@ -66,7 +76,19 @@ public partial class Program
                         return;
                     }
 
+                    var security = context.HttpContext.RequestServices.GetRequiredService<IAccountSecurityService>();
+                    var expectedStamp = await security.GetSecurityStampHashAsync(userId, context.HttpContext.RequestAborted);
+                    var tokenStamp = context.Principal?.FindFirstValue("security_stamp_hash");
+                    if (expectedStamp == null || tokenStamp != expectedStamp)
+                    {
+                        context.Fail("Session is no longer valid.");
+                        return;
+                    }
                     var users = context.HttpContext.RequestServices.GetRequiredService<IUserRepository>();
+                    var identity = context.Principal?.Identity as ClaimsIdentity;
+                    var roles = await users.GetRolesAsync(userId, context.HttpContext.RequestAborted);
+                    foreach (var role in roles)
+                        identity?.AddClaim(new Claim(ClaimTypes.Role, role));
                     if (!await users.IsActiveAsync(userId, context.HttpContext.RequestAborted))
                     {
                         context.Fail("User is not active.");
@@ -83,12 +105,20 @@ public partial class Program
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy("verification", context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         });
         var app = builder.Build();
-        if (app.Environment.IsDevelopment()) app.MapOpenApi();
+        if (app.Environment.IsDevelopment())
+        {
+            app.MapOpenApi();
+            app.UseSwagger();
+            app.UseSwaggerUI();
+        }
         app.UseHttpsRedirection();
         app.UseRouting();
         app.UseRateLimiter();
@@ -98,6 +128,11 @@ public partial class Program
         app.Run();
     }
 }
+
+
+
+
+
 
 
 

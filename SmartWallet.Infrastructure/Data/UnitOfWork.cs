@@ -13,15 +13,18 @@ public sealed class UnitOfWork : IUnitOfWork
     public UnitOfWork(
         SmartWalletContext context,
         IUserRepository users,
-        IGenericRepository<Currency> currencies)
+        IGenericRepository<Currency> currencies,
+        IGenericRepository<Wallet> wallets)
     {
         _context = context;
         Users = users;
         Currencies = currencies;
+        Wallets = wallets;
     }
 
     public IUserRepository Users { get; }
     public IGenericRepository<Currency> Currencies { get; }
+    public IGenericRepository<Wallet> Wallets { get; }
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)
     {
@@ -42,4 +45,5 @@ public sealed class UnitOfWork : IUnitOfWork
         }
     }
 }
+
 

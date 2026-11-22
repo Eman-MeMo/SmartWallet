@@ -19,12 +19,35 @@ public class RegistrationTests
         public Task<IReadOnlyList<string>> AddAsync(AppUser user, string password, CancellationToken cancellationToken) { Calls++; User = user; return Task.FromResult(Errors); }
         public Task<AppUser?> GetByEmailAsync(string email, CancellationToken cancellationToken) => Task.FromResult(LoginUser);
         public Task<bool> CheckPasswordAsync(AppUser user, string password, CancellationToken cancellationToken) => Task.FromResult(PasswordValid);
+        public Task<IReadOnlyList<string>> GetRolesAsync(Guid userId, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
         public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken) => Task.FromResult(Exists);
+    }
+    private class CurrencyRepository : IGenericRepository<Currency>
+    {
+        public Task<IReadOnlyList<Currency>> FindAsync(System.Linq.Expressions.Expression<Func<Currency, bool>> predicate, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Currency>>(new[] { new Currency { Id = 1, Code = "EGP", Name = "Egyptian pound" } });
+        public Task<Currency?> GetByIdAsync(object id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<Currency>> GetAllAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task AddAsync(Currency entity, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task AddRangeAsync(IEnumerable<Currency> entities, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public void Update(Currency entity) => throw new NotSupportedException();
+        public void Remove(Currency entity) => throw new NotSupportedException();
+    }
+    private class WalletRepository : IGenericRepository<Wallet>
+    {
+        public Wallet? Added;
+        public Task AddAsync(Wallet entity, CancellationToken cancellationToken = default) { Added = entity; return Task.CompletedTask; }
+        public Task<Wallet?> GetByIdAsync(object id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<Wallet>> GetAllAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<Wallet>> FindAsync(System.Linq.Expressions.Expression<Func<Wallet, bool>> predicate, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task AddRangeAsync(IEnumerable<Wallet> entities, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public void Update(Wallet entity) => throw new NotSupportedException();
+        public void Remove(Wallet entity) => throw new NotSupportedException();
     }
     private sealed class UnitOfWork : IUnitOfWork
     {
         public IUserRepository Users { get; set; } = null!;
-        public SmartWallet.Application.Abstractions.Repositories.IGenericRepository<SmartWallet.Domain.Entities.Currency> Currencies => throw new NotSupportedException();
+        public SmartWallet.Application.Abstractions.Repositories.IGenericRepository<SmartWallet.Domain.Entities.Currency> Currencies { get; } = new CurrencyRepository();
+        public SmartWallet.Application.Abstractions.Repositories.IGenericRepository<SmartWallet.Domain.Entities.Wallet> Wallets { get; } = new WalletRepository();
         public int Calls; public bool Fail; public bool Duplicate;
         public Task SaveChangesAsync(CancellationToken cancellationToken) { Calls++; if (Duplicate) throw new DuplicateEmailException(new Exception()); if (Fail) throw new PersistenceException(new Exception()); return Task.CompletedTask; }
     }
@@ -40,7 +63,7 @@ public class RegistrationTests
     {
         var repo = new Repository(); var uow = new UnitOfWork { Users = repo };
         var result = await new RegistrationService(uow).RegisterAsync(Valid());
-        Assert.True(result.Succeeded); Assert.Equal("jane@example.com", repo.User!.Email); Assert.Equal("Jane", repo.User.FirstName); Assert.Equal(1, uow.Calls);
+        Assert.True(result.Succeeded); Assert.Equal("jane@example.com", repo.User!.Email); Assert.Equal("Jane", repo.User.FirstName); Assert.Equal(1, uow.Calls); var wallet = ((WalletRepository)uow.Wallets).Added!; Assert.Equal(repo.User.Id, wallet.UserId); Assert.Equal(0m, wallet.AvailableBalance); Assert.Equal(SmartWallet.Domain.Enums.WalletStatus.Active, wallet.Status);
     }
     [Fact] public async Task Identity_validation_failure_does_not_commit()
     {
@@ -62,10 +85,10 @@ public class RegistrationTests
     [Fact]
     public async Task Login_requires_active_user_and_correct_password()
     {
-        var repo = new Repository { LoginUser = new AppUser { Id = Guid.NewGuid(), IsActive = true }, PasswordValid = true };
+        var repo = new Repository { LoginUser = new AppUser { Id = Guid.NewGuid(), IsActive = true, EmailConfirmed = true, SecurityStamp = "test-stamp" }, PasswordValid = true };
         var service = new SmartWallet.Application.Authentication.LoginService(new UnitOfWork { Users = repo });
         var request = new LoginRequestDto { Email = "user@example.com", Password = "password" };
-        Assert.Equal(repo.LoginUser.Id, await service.LoginAsync(request));
+        Assert.Equal(repo.LoginUser.Id, (await service.LoginAsync(request))!.UserId);
         repo.PasswordValid = false;
         Assert.Null(await service.LoginAsync(request));
         repo.PasswordValid = true;
@@ -75,6 +98,10 @@ public class RegistrationTests
         Assert.Null(await service.LoginAsync(request));
     }
 }
+
+
+
+
 
 
 

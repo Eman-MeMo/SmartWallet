@@ -14,6 +14,13 @@ namespace SmartWallet.Infrastructure.Data
         {
             base.OnModelCreating(modelBuilder);
             modelBuilder.Entity<AppUser>().HasIndex(u => u.NormalizedEmail).IsUnique().HasFilter("[NormalizedEmail] IS NOT NULL");
+            modelBuilder.Entity<EmailVerification>(entity =>
+            {
+                entity.HasKey(x => x.UserId);
+                entity.Property(x => x.Version).IsConcurrencyToken();
+                entity.HasOne(x => x.User).WithOne().HasForeignKey<EmailVerification>(x => x.UserId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
             modelBuilder.Entity<Currency>(entity =>
             {
                 entity.Property(e => e.Code)
@@ -29,6 +36,7 @@ namespace SmartWallet.Infrastructure.Data
                 .OnDelete(DeleteBehavior.Restrict);
             modelBuilder.Entity<Wallet>(entity =>
             {
+                entity.HasIndex(w => w.UserId).IsUnique();
                 entity.Property(w => w.AvailableBalance).HasPrecision(20, 4);
                 entity.Property(w => w.PendingBalance).HasPrecision(20, 4);
             });
@@ -62,5 +70,7 @@ namespace SmartWallet.Infrastructure.Data
     }
 
 }
+
+
 
 
