@@ -3,8 +3,9 @@ using SmartWallet.Application.Abstractions;
 using SmartWallet.Application.DTOs.Auth;
 using SmartWallet.Domain.Entities;
 using SmartWallet.Domain.Enums;
+using SmartWallet.Application.Exceptions;
 
-namespace SmartWallet.Application.Registration.Services;
+namespace SmartWallet.Application.Services;
 
 public sealed class RegistrationService : IRegistrationService
 {

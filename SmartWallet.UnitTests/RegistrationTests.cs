@@ -1,7 +1,8 @@
 using SmartWallet.Application.Abstractions;
 using SmartWallet.Application.Abstractions.Repositories;
 using SmartWallet.Application.DTOs.Auth;
-using SmartWallet.Application.Registration.Services;
+using SmartWallet.Application.Exceptions;
+using SmartWallet.Application.Services;
 using SmartWallet.Domain.Entities;
 namespace SmartWallet.UnitTests;
 public class RegistrationTests
@@ -86,7 +87,7 @@ public class RegistrationTests
     public async Task Login_requires_active_user_and_correct_password()
     {
         var repo = new Repository { LoginUser = new AppUser { Id = Guid.NewGuid(), IsActive = true, EmailConfirmed = true, SecurityStamp = "test-stamp" }, PasswordValid = true };
-        var service = new SmartWallet.Application.Authentication.LoginService(new UnitOfWork { Users = repo });
+        var service = new SmartWallet.Application.Services.LoginService(new UnitOfWork { Users = repo });
         var request = new LoginRequestDto { Email = "user@example.com", Password = "password" };
         Assert.Equal(repo.LoginUser.Id, (await service.LoginAsync(request))!.UserId);
         repo.PasswordValid = false;
@@ -98,6 +99,7 @@ public class RegistrationTests
         Assert.Null(await service.LoginAsync(request));
     }
 }
+
 
 
 

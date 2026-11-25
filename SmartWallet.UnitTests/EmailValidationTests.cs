@@ -1,5 +1,5 @@
 using SmartWallet.Application.DTOs.Auth;
-using SmartWallet.Application.Registration.Services;
+using SmartWallet.Application.Services;
 
 namespace SmartWallet.UnitTests;
 

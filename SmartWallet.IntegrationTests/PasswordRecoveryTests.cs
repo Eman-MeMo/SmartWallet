@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SmartWallet.API;
-using SmartWallet.Application.Abstractions.Services;
+using SmartWallet.Application.Abstractions;
 using SmartWallet.Application.DTOs.Auth;
 using SmartWallet.Domain.Entities;
 using SmartWallet.Infrastructure.Data;

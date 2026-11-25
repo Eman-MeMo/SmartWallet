@@ -3,8 +3,10 @@ using Microsoft.Data.SqlClient;
 using SmartWallet.Application.Abstractions;
 using SmartWallet.Application.Abstractions.Repositories;
 using SmartWallet.Domain.Entities;
+using SmartWallet.Application.Exceptions;
+using SmartWallet.Infrastructure.Data;
 
-namespace SmartWallet.Infrastructure.Data;
+namespace SmartWallet.Infrastructure.Repositories;
 
 public sealed class UnitOfWork : IUnitOfWork
 {
@@ -45,5 +47,6 @@ public sealed class UnitOfWork : IUnitOfWork
         }
     }
 }
+
 
 

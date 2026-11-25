@@ -1,4 +1,3 @@
-using SmartWallet.Application.Abstractions.Services;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -10,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using SmartWallet.API;
 using SmartWallet.Application.DTOs.Auth;
 using SmartWallet.Infrastructure.Data;
+using SmartWallet.Application.Abstractions;
 namespace SmartWallet.IntegrationTests;
 public class RegistrationTests
 {

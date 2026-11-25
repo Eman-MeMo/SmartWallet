@@ -5,9 +5,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using SmartWallet.API.Authentication;
-using SmartWallet.Application.Authentication;
+using SmartWallet.Application.Validators;
 using SmartWallet.Application.DTOs.Auth;
-using SmartWallet.Application.Registration.Services;
+using SmartWallet.Application.Services;
 
 namespace SmartWallet.API.Controllers;
 
@@ -167,6 +167,7 @@ public class AuthController(
         return Ok(new { userId = User.FindFirstValue(ClaimTypes.NameIdentifier) });
     }
 }
+
 
 
 

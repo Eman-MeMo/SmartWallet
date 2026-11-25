@@ -1,4 +1,4 @@
-using SmartWallet.Application.Authentication;
+using SmartWallet.Application.Validators;
 using SmartWallet.Application.DTOs.Auth;
 
 namespace SmartWallet.UnitTests;
@@ -16,3 +16,4 @@ public class ChangePasswordValidatorTests
         Assert.Equal(expected, ChangePasswordValidator.IsValid(request));
     }
 }
+

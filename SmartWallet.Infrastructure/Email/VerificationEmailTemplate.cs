@@ -1,10 +1,11 @@
+using SmartWallet.Application.Abstractions.Services;
 using System.Net;
 
 namespace SmartWallet.Infrastructure.Email;
 
-public static class VerificationEmailTemplate
+public class VerificationEmailTemplate : IVerificationEmailTemplate
 {
-    public static string CreateHtml(string firstName, string code)
+    public string CreateHtml(string firstName, string code)
     {
         var safeName = WebUtility.HtmlEncode(firstName);
         var safeCode = WebUtility.HtmlEncode(code);
@@ -32,3 +33,4 @@ public static class VerificationEmailTemplate
             """;
     }
 }
+

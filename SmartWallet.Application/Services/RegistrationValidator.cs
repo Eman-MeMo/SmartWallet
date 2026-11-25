@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Net.Mail;
 using SmartWallet.Application.DTOs.Auth;
-namespace SmartWallet.Application.Registration.Services;
+namespace SmartWallet.Application.Services;
 public static class RegistrationValidator
 {
     public static List<string> Validate(RegisterRequestDto request)

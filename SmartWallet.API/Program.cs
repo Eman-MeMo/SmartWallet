@@ -10,14 +10,13 @@ using Microsoft.IdentityModel.Tokens;
 using SmartWallet.API.Authentication;
 using SmartWallet.Application.Abstractions;
 using SmartWallet.Application.Abstractions.Repositories;
-using SmartWallet.Application.Authentication;
-using SmartWallet.Application.Registration.Services;
 using SmartWallet.Domain.Entities;
 using SmartWallet.Infrastructure.Data;
 using SmartWallet.Infrastructure.Email;
-using SmartWallet.Infrastructure.Authentication;
+
 using SmartWallet.Infrastructure.Verification;
 using SmartWallet.Infrastructure.Repositories;
+using SmartWallet.Application.Services;
 
 namespace SmartWallet.API;
 public partial class Program
@@ -38,6 +37,10 @@ public partial class Program
         builder.Services.AddScoped<IRegistrationService, RegistrationService>();
         builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("EmailSettings"));
         builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
+        builder.Services.AddScoped<IIdentityAccountRepository, IdentityAccountRepository>();
+        builder.Services.AddScoped<IEmailVerificationRepository, EmailVerificationRepository>();
+        builder.Services.AddScoped<IVerificationCodeProtector, VerificationCodeProtector>();
+        builder.Services.AddScoped<IVerificationEmailTemplate, VerificationEmailTemplate>();
         builder.Services.AddScoped<IEmailVerificationService, EmailVerificationService>();
         builder.Services.AddScoped<IAccountSecurityService, AccountSecurityService>();
         builder.Services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = TimeSpan.FromMinutes(30));
@@ -128,6 +131,7 @@ public partial class Program
         app.Run();
     }
 }
+
 
 
 

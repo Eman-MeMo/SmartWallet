@@ -1,4 +1,4 @@
-using SmartWallet.Application.Abstractions.Services;
+using SmartWallet.Application.Abstractions;
 
 namespace SmartWallet.IntegrationTests;
 public class FakeEmailSender : IEmailSender

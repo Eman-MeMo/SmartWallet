@@ -1,4 +1,4 @@
-namespace SmartWallet.Application.Abstractions.Services;
+namespace SmartWallet.Application.Abstractions;
 
 public interface IEmailSender
 {

@@ -1,9 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
 using SmartWallet.Application.Abstractions;
+using SmartWallet.Application.Abstractions.Services;
 using SmartWallet.Application.DTOs.Auth;
 
-namespace SmartWallet.Application.Authentication;
+namespace SmartWallet.Application.Services;
 public class LoginService(IUnitOfWork unitOfWork) : ILoginService
 {
     public async Task<LoginResultDto?> LoginAsync(LoginRequestDto request, CancellationToken cancellationToken = default)

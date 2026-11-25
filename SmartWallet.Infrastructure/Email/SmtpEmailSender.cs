@@ -3,7 +3,7 @@ using System.Net.Mail;
 using System.Net.Mime;
 using System.Text;
 using Microsoft.Extensions.Options;
-using SmartWallet.Application.Abstractions.Services;
+using SmartWallet.Application.Abstractions;
 
 namespace SmartWallet.Infrastructure.Email;
 

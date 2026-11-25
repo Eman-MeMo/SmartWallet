@@ -1,6 +1,6 @@
 using SmartWallet.Application.DTOs.Auth;
 
-namespace SmartWallet.Application.Authentication;
+namespace SmartWallet.Application.Validators;
 
 public static class ChangePasswordValidator
 {
@@ -11,3 +11,4 @@ public static class ChangePasswordValidator
             && request.NewPassword == request.ConfirmPassword;
     }
 }
+
