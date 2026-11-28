@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartWallet.Application.Abstractions.Services;
+using SmartWallet.Application.DTOs.Transactions;
 using SmartWallet.Application.DTOs.Wallet;
 
 namespace SmartWallet.API.Controllers;
@@ -15,5 +16,23 @@ public class WalletController(IWalletService walletService) : ControllerBase
     {
         Response.Headers.CacheControl = "no-store";
         return Ok(await walletService.GetMyWalletAsync(cancellationToken));
+    }
+    [HttpPost("deposit")]
+    [ValidateAntiForgeryToken]
+    public async Task<ActionResult<TransactionResultDto>> Deposit(
+        [FromBody] DepositRequestDto request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        var outcome = await walletService.DepositAsync(request, idempotencyKey, cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+
+        if (outcome.Replayed)
+        {
+            Response.Headers["Idempotent-Replayed"] = "true";
+            return Ok(outcome.Value);
+        }
+
+        return StatusCode(StatusCodes.Status201Created, outcome.Value);
     }
 }

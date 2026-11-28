@@ -21,6 +21,7 @@ public class GlobalExceptionHandlerTests
         [new ConcurrencyConflictException(new Exception()), 409],
         [new UnauthorizedAccessException(), 401],
         [new InvalidOperationException("secret-detail"), 500],
+        [new InvalidRequestException("bad request"), 400],
     ];
 
     [Theory]

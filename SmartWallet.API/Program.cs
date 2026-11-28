@@ -41,6 +41,7 @@ public partial class Program
         builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
         builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
         builder.Services.AddScoped<IWalletService, WalletService>();
+        builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<IRegistrationService, RegistrationService>();
         builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("EmailSettings"));
         builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
