@@ -35,4 +35,23 @@ public class WalletController(IWalletService walletService) : ControllerBase
 
         return StatusCode(StatusCodes.Status201Created, outcome.Value);
     }
+
+    [HttpPost("withdraw")]
+    [ValidateAntiForgeryToken]
+    public async Task<ActionResult<TransactionResultDto>> Withdraw(
+        [FromBody] WithdrawRequestDto request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        var outcome = await walletService.WithdrawAsync(request, idempotencyKey, cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+
+        if (outcome.Replayed)
+        {
+            Response.Headers["Idempotent-Replayed"] = "true";
+            return Ok(outcome.Value);
+        }
+
+        return StatusCode(StatusCodes.Status201Created, outcome.Value);
+    }
 }

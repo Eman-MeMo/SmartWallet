@@ -11,5 +11,7 @@ namespace SmartWallet.Application.Abstractions.Services
         Task<WalletDto> GetMyWalletAsync(CancellationToken cancellationToken = default);
         Task<IdempotentResult<TransactionResultDto>> DepositAsync(
         DepositRequestDto request, string? idempotencyKey, CancellationToken cancellationToken = default);
+        Task<IdempotentResult<TransactionResultDto>> WithdrawAsync(
+        WithdrawRequestDto request, string? idempotencyKey, CancellationToken cancellationToken = default);
     }
 }

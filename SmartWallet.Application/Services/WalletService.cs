@@ -3,19 +3,35 @@ using SmartWallet.Application.Abstractions.Services;
 using SmartWallet.Application.DTOs.Transactions;
 using SmartWallet.Application.DTOs.Wallet;
 using SmartWallet.Application.Exceptions;
-using SmartWallet.Domain;
 using SmartWallet.Domain.Entities;
 using SmartWallet.Domain.Enums;
-using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace SmartWallet.Application.Services;
 
-public class WalletService(IUnitOfWork unitOfWork, ICurrentUser currentUser, TimeProvider timeProvider) : IWalletService
+public class WalletService(
+    IUnitOfWork unitOfWork,
+    ICurrentUser currentUser,
+    TimeProvider timeProvider) : IWalletService
 {
+    private record OperationKind(
+        string HashName,
+        TransactionType Type,
+        LedgerEntryDirection Direction,
+        Action<Wallet, decimal, DateTime> ApplyToWallet)
+    {
+        public bool IsOutgoing => Direction == LedgerEntryDirection.Debit;
+    }
+
+    private static readonly OperationKind DepositKind = new(
+        "deposit", TransactionType.Deposit, LedgerEntryDirection.Credit,
+        (wallet, amount, now) => wallet.Credit(amount, now));
+
+    private static readonly OperationKind WithdrawalKind = new(
+        "withdraw", TransactionType.Withdrawal, LedgerEntryDirection.Debit,
+        (wallet, amount, now) => wallet.Debit(amount, now));
+
     public async Task<WalletDto> GetMyWalletAsync(CancellationToken cancellationToken = default)
     {
         var wallet = await unitOfWork.Wallets.GetByUserIdAsync(currentUser.UserId, cancellationToken)
@@ -27,13 +43,22 @@ public class WalletService(IUnitOfWork unitOfWork, ICurrentUser currentUser, Tim
             wallet.Status.ToString(),
             DateTime.SpecifyKind(wallet.UpdatedAt, DateTimeKind.Utc));
     }
-    public async Task<IdempotentResult<TransactionResultDto>> DepositAsync(
+
+    public Task<IdempotentResult<TransactionResultDto>> DepositAsync(
         DepositRequestDto request, string? idempotencyKey, CancellationToken cancellationToken = default)
+        => ExecuteAsync(DepositKind, request.Amount, request.Description, idempotencyKey, cancellationToken);
+
+    public Task<IdempotentResult<TransactionResultDto>> WithdrawAsync(
+        WithdrawRequestDto request, string? idempotencyKey, CancellationToken cancellationToken = default)
+        => ExecuteAsync(WithdrawalKind, request.Amount, request.Description, idempotencyKey, cancellationToken);
+
+    private async Task<IdempotentResult<TransactionResultDto>> ExecuteAsync(
+        OperationKind kind, decimal amount, string? rawDescription, string? idempotencyKey, CancellationToken cancellationToken)
     {
         var key = MoneyRequestValidator.ValidateIdempotencyKey(idempotencyKey);
-        MoneyRequestValidator.ValidateAmount(request.Amount);
-        var description = MoneyRequestValidator.NormalizeDescription(request.Description);
-        var hash = MoneyRequestValidator.Hash("deposit", request.Amount, description);
+        MoneyRequestValidator.ValidateAmount(amount);
+        var description = MoneyRequestValidator.NormalizeDescription(rawDescription);
+        var hash = MoneyRequestValidator.Hash(kind.HashName, amount, description);
         var userId = currentUser.UserId;
 
         for (var attempt = 1; ; attempt++)
@@ -41,7 +66,7 @@ public class WalletService(IUnitOfWork unitOfWork, ICurrentUser currentUser, Tim
             try
             {
                 return await unitOfWork.ExecuteInTransactionAsync(
-                    token => ApplyDepositAsync(userId, key, hash, request.Amount, description, token),
+                    token => ApplyAsync(kind, userId, key, hash, amount, description, token),
                     cancellationToken);
             }
             catch (DuplicateIdempotencyKeyException) when (attempt == 1)
@@ -50,8 +75,9 @@ public class WalletService(IUnitOfWork unitOfWork, ICurrentUser currentUser, Tim
         }
     }
 
-    private async Task<IdempotentResult<TransactionResultDto>> ApplyDepositAsync(
-        Guid userId, string key, string hash, decimal amount, string? description, CancellationToken cancellationToken)
+    private async Task<IdempotentResult<TransactionResultDto>> ApplyAsync(
+        OperationKind kind, Guid userId, string key, string hash, decimal amount, string? description,
+        CancellationToken cancellationToken)
     {
         var wallet = await unitOfWork.Wallets.GetByUserIdForUpdateAsync(userId, cancellationToken)
             ?? throw new WalletNotFoundException();
@@ -63,12 +89,11 @@ public class WalletService(IUnitOfWork unitOfWork, ICurrentUser currentUser, Tim
             return await ReplayAsync(existing, hash, wallet, currency, cancellationToken);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        wallet.Credit(amount, now);
-
+        kind.ApplyToWallet(wallet, amount, now);
         var transaction = new Transaction
         {
             ReferenceNumber = NewReference(now),
-            Type = TransactionType.Deposit,
+            Type = kind.Type,
             Status = TransacStatus.Completed,
             Amount = amount,
             Description = description,
@@ -76,7 +101,8 @@ public class WalletService(IUnitOfWork unitOfWork, ICurrentUser currentUser, Tim
             RequestHash = hash,
             InitiatedByUserId = userId,
             CurrencyId = wallet.CurrencyId,
-            DestinationWalletId = wallet.Id,
+            SourceWalletId = kind.IsOutgoing ? wallet.Id : null,
+            DestinationWalletId = kind.IsOutgoing ? null : wallet.Id,
             CreatedAt = now,
             ProcessedAt = now
         };
@@ -85,7 +111,7 @@ public class WalletService(IUnitOfWork unitOfWork, ICurrentUser currentUser, Tim
         {
             Transaction = transaction,
             WalletId = wallet.Id,
-            Direction = LedgerEntryDirection.Credit,
+            Direction = kind.Direction,
             Amount = amount,
             BalanceAfter = wallet.AvailableBalance,
             CreatedAt = now
@@ -117,7 +143,8 @@ public class WalletService(IUnitOfWork unitOfWork, ICurrentUser currentUser, Tim
             currencyCode,
             balanceAfter,
             transaction.Description,
-            DateTime.SpecifyKind(transaction.CreatedAt, DateTimeKind.Utc));
+            DateTime.SpecifyKind(transaction.CreatedAt, DateTimeKind.Utc)
+            );
 
     private static string NewReference(DateTime nowUtc)
         => $"TXN-{nowUtc.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}-{Convert.ToHexString(RandomNumberGenerator.GetBytes(6))}";
