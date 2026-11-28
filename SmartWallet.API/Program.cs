@@ -13,7 +13,7 @@ using SmartWallet.Application.Abstractions.Repositories;
 using SmartWallet.Domain.Entities;
 using SmartWallet.Infrastructure.Data;
 using SmartWallet.Infrastructure.Email;
-
+using SmartWallet.API.ErrorHandling;
 using SmartWallet.Infrastructure.Verification;
 using SmartWallet.Infrastructure.Repositories;
 using SmartWallet.Application.Services;
@@ -33,7 +33,14 @@ public partial class Program
         builder.Services.AddScoped<IUserStore<AppUser>>(sp => new UserStore<AppUser, IdentityRole<Guid>, SmartWalletContext, Guid>(sp.GetRequiredService<SmartWalletContext>()) { AutoSaveChanges = false });
         builder.Services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
         builder.Services.AddScoped<IUserRepository, UserRepository>();
+        builder.Services.AddScoped<ICurrentUser, CurrentUser>();
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddScoped<IWalletRepository, WalletRepository>();
+        builder.Services.AddScoped<ITransactionRepository, TransactionRepository>();
+        builder.Services.AddProblemDetails();
+        builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
         builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
+        builder.Services.AddScoped<IWalletService, WalletService>();
         builder.Services.AddScoped<IRegistrationService, RegistrationService>();
         builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("EmailSettings"));
         builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
@@ -122,6 +129,7 @@ public partial class Program
             app.UseSwagger();
             app.UseSwaggerUI();
         }
+        app.UseExceptionHandler();
         app.UseHttpsRedirection();
         app.UseRouting();
         app.UseRateLimiter();

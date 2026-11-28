@@ -7,17 +7,19 @@ using System.Text;
 
 namespace SmartWallet.Domain.Entities
 {
-    public class Ledger
+    public class LedgerEntry
     {
         public int Id { get; set; }
-        public LedgerAccountType AccountType { get; set; }
-        public string Status { get; set; }
+        public LedgerEntryDirection Direction { get; set; }
+        public decimal Amount { get; set; }
+        public decimal BalanceAfter { get; set; }
         public DateTime CreatedAt { get; set; }
-        [ForeignKey("Wallet")]
+
+        public int TransactionId { get; set; }
+        public Transaction Transaction { get; set; } = null!;
+
         public int WalletId { get; set; }
-        public Wallet Wallet { get; set; }
-        [ForeignKey("Currency")]
-        public int CurrencyId { get; set; }
-        public Currency Currency { get; set; }
+        public Wallet Wallet { get; set; } = null!;
     }
+
 }

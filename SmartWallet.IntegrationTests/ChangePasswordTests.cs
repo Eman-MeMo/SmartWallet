@@ -4,7 +4,6 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -21,23 +20,12 @@ public class ChangePasswordTests
     [Fact]
     public async Task Change_requires_authentication_csrf_current_password_and_revokes_old_sessions()
     {
-        await using var connection = new SqliteConnection("DataSource=:memory:");
-        await connection.OpenAsync();
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            builder.UseSetting("Jwt:Key", "integration-test-only-very-long-secret-key-123456789")
-                .ConfigureServices(services =>
-                {
-                    services.RemoveAll<DbContextOptions<SmartWalletContext>>();
-                    services.RemoveAll<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<SmartWalletContext>>();
-                    services.AddDbContext<SmartWalletContext>(o => o.UseSqlite(connection));
-                    services.RemoveAll<IEmailSender>();
-                    services.AddSingleton<IEmailSender, FakeEmailSender>();
-                }));
+        await using var app = await TestApp.CreateAsync();
+        var factory = app.Factory;
 
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SmartWalletContext>();
-            await db.Database.EnsureCreatedAsync();
             var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
             var user = new AppUser { Id = Guid.NewGuid(), FirstName = "Jane", LastName = "Doe",
                 UserName = "jane@example.com", Email = "jane@example.com", EmailConfirmed = true, IsActive = true,

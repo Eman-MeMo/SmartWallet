@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using SmartWallet.Domain.Entities;
 using System;
 using System.Collections.Generic;
@@ -29,26 +30,35 @@ namespace SmartWallet.Infrastructure.Data
                 entity.HasIndex(e => e.Code)
                     .IsUnique();
             });
-            modelBuilder.Entity<Ledger>()
-                .HasOne(ledger => ledger.Currency)
-                .WithMany()
-                .HasForeignKey(ledger => ledger.CurrencyId)
-                .OnDelete(DeleteBehavior.Restrict);
             modelBuilder.Entity<Wallet>(entity =>
             {
                 entity.HasIndex(w => w.UserId).IsUnique();
                 entity.Property(w => w.AvailableBalance).HasPrecision(20, 4);
                 entity.Property(w => w.PendingBalance).HasPrecision(20, 4);
+                entity.Property(w => w.RowVersion)
+                    .IsRowVersion();
             });
             modelBuilder.Entity<Transaction>(entity =>
             {
                 entity.Property(t => t.Amount).HasPrecision(20, 4);
+
+                entity.Property(t => t.ReferenceNumber).IsRequired().HasMaxLength(40);
+                entity.HasIndex(t => t.ReferenceNumber).IsUnique();
+
+                entity.Property(t => t.Description).HasMaxLength(250);
+
                 entity.Property(t => t.IdempotencyKey)
                     .IsRequired()
                     .HasMaxLength(100);
+                entity.Property(t => t.RequestHash).IsRequired().HasMaxLength(64);
 
-                entity.HasIndex(t => t.IdempotencyKey)
+                entity.HasIndex(t => new { t.InitiatedByUserId, t.IdempotencyKey })
                     .IsUnique();
+
+                entity.HasOne<AppUser>()
+                    .WithMany()
+                    .HasForeignKey(t => t.InitiatedByUserId)
+                    .OnDelete(DeleteBehavior.Restrict);
 
                 entity.HasOne(x => x.SourceWallet)
                     .WithMany()
@@ -59,11 +69,32 @@ namespace SmartWallet.Infrastructure.Data
                     .WithMany()
                     .HasForeignKey(x => x.DestinationWalletId)
                     .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(t => new { t.SourceWalletId, t.CreatedAt });
+                entity.HasIndex(t => new { t.DestinationWalletId, t.CreatedAt });
+            });
+            modelBuilder.Entity<LedgerEntry>(entity =>
+            {
+                entity.Property(e => e.Amount).HasPrecision(20, 4);
+                entity.Property(e => e.BalanceAfter).HasPrecision(20, 4);
+
+                entity.HasOne(e => e.Transaction)
+                    .WithMany()
+                    .HasForeignKey(e => e.TransactionId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(e => e.Wallet)
+                    .WithMany()
+                    .HasForeignKey(e => e.WalletId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(e => new { e.TransactionId, e.WalletId }).IsUnique();
+                entity.HasIndex(e => new { e.WalletId, e.CreatedAt });
             });
         }
         public DbSet<Currency> Currency { get; set; }
         public DbSet<Wallet> Wallet { get; set; }
-        public DbSet<Ledger> Ledger { get; set; }
+        public DbSet<LedgerEntry> LedgerEntry { get; set; }
         public DbSet<AppUser> AppUser { get; set; }
         public DbSet<Transaction> Transaction { get; set; }
 

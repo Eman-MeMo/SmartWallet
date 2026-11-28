@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -18,24 +17,12 @@ public class RegistrationAtomicityTests
     [Fact]
     public async Task Wallet_insert_failure_rolls_back_user_and_role()
     {
-        await using var connection = new SqliteConnection("DataSource=:memory:");
-        await connection.OpenAsync();
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            builder.UseSetting("Jwt:Key", "integration-test-only-very-long-secret-key-123456789")
-                .ConfigureServices(services =>
-                {
-                    services.RemoveAll<DbContextOptions<SmartWalletContext>>();
-                    services.RemoveAll<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<SmartWalletContext>>();
-                    services.AddDbContext<SmartWalletContext>(options => options.UseSqlite(connection));
-                    services.RemoveAll<IEmailSender>();
-                    services.AddSingleton<IEmailSender, FakeEmailSender>();
-                }));
+        await using var app = await TestApp.CreateAsync();
+        var factory = app.Factory;
         using (var scope = factory.Services.CreateScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<SmartWalletContext>();
-            await context.Database.EnsureCreatedAsync();
-            await TestSeed.AddDefaultsAsync(context);
-            await context.Database.ExecuteSqlRawAsync("CREATE TRIGGER reject_wallet BEFORE INSERT ON Wallet BEGIN SELECT RAISE(ABORT, 'test failure'); END;");
+            await context.Database.ExecuteSqlRawAsync("CREATE TRIGGER reject_wallet ON [Wallet] INSTEAD OF INSERT AS BEGIN THROW 50000, 'test failure', 1; END");
         }
 
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });

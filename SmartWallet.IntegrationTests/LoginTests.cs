@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -19,24 +18,8 @@ public class LoginTests
     [Fact]
     public async Task Login_requires_csrf_and_returns_secure_cookie_for_valid_credentials()
     {
-        await using var connection = new SqliteConnection("DataSource=:memory:");
-        await connection.OpenAsync();
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            builder.UseSetting("Jwt:Key", "integration-test-only-very-long-secret-key-123456789")
-                .ConfigureServices(services =>
-                {
-            services.RemoveAll<IEmailSender>();
-            services.AddSingleton<IEmailSender, FakeEmailSender>();
-                    services.RemoveAll<DbContextOptions<SmartWalletContext>>();
-                    services.RemoveAll<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<SmartWalletContext>>();
-                    services.AddDbContext<SmartWalletContext>(options => options.UseSqlite(connection));
-                }));
-        using (var scope = factory.Services.CreateScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<SmartWalletContext>();
-            await context.Database.EnsureCreatedAsync();
-            await TestSeed.AddDefaultsAsync(context);
-        }
+        await using var app = await TestApp.CreateAsync();
+        var factory = app.Factory;
 
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/me")).StatusCode);

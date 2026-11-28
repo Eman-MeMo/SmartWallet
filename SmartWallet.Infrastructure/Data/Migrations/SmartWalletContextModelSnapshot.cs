@@ -293,7 +293,7 @@ namespace SmartWallet.Infrastructure.Data.Migrations
                     b.ToTable("EmailVerification");
                 });
 
-            modelBuilder.Entity("SmartWallet.Domain.Entities.Ledger", b =>
+            modelBuilder.Entity("SmartWallet.Domain.Entities.LedgerEntry", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -301,29 +301,34 @@ namespace SmartWallet.Infrastructure.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<int>("AccountType")
-                        .HasColumnType("int");
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("decimal(20,4)");
+
+                    b.Property<decimal>("BalanceAfter")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("decimal(20,4)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
-                    b.Property<int>("CurrencyId")
+                    b.Property<int>("Direction")
                         .HasColumnType("int");
 
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                    b.Property<int>("TransactionId")
+                        .HasColumnType("int");
 
                     b.Property<int>("WalletId")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CurrencyId");
+                    b.HasIndex("TransactionId", "WalletId")
+                        .IsUnique();
 
-                    b.HasIndex("WalletId");
+                    b.HasIndex("WalletId", "CreatedAt");
 
-                    b.ToTable("Ledger");
+                    b.ToTable("LedgerEntry");
                 });
 
             modelBuilder.Entity("SmartWallet.Domain.Entities.Transaction", b =>
@@ -345,8 +350,8 @@ namespace SmartWallet.Infrastructure.Data.Migrations
                         .HasColumnType("int");
 
                     b.Property<string>("Description")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
 
                     b.Property<int?>("DestinationWalletId")
                         .HasColumnType("int");
@@ -356,12 +361,21 @@ namespace SmartWallet.Infrastructure.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<Guid>("InitiatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime?>("ProcessedAt")
                         .HasColumnType("datetime2");
 
                     b.Property<string>("ReferenceNumber")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<int?>("SourceWalletId")
                         .HasColumnType("int");
@@ -376,12 +390,15 @@ namespace SmartWallet.Infrastructure.Data.Migrations
 
                     b.HasIndex("CurrencyId");
 
-                    b.HasIndex("DestinationWalletId");
-
-                    b.HasIndex("IdempotencyKey")
+                    b.HasIndex("ReferenceNumber")
                         .IsUnique();
 
-                    b.HasIndex("SourceWalletId");
+                    b.HasIndex("DestinationWalletId", "CreatedAt");
+
+                    b.HasIndex("InitiatedByUserId", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("SourceWalletId", "CreatedAt");
 
                     b.ToTable("Transaction");
                 });
@@ -407,6 +424,12 @@ namespace SmartWallet.Infrastructure.Data.Migrations
                     b.Property<decimal>("PendingBalance")
                         .HasPrecision(20, 4)
                         .HasColumnType("decimal(20,4)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
@@ -489,21 +512,21 @@ namespace SmartWallet.Infrastructure.Data.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("SmartWallet.Domain.Entities.Ledger", b =>
+            modelBuilder.Entity("SmartWallet.Domain.Entities.LedgerEntry", b =>
                 {
-                    b.HasOne("SmartWallet.Domain.Entities.Currency", "Currency")
+                    b.HasOne("SmartWallet.Domain.Entities.Transaction", "Transaction")
                         .WithMany()
-                        .HasForeignKey("CurrencyId")
+                        .HasForeignKey("TransactionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("SmartWallet.Domain.Entities.Wallet", "Wallet")
                         .WithMany()
                         .HasForeignKey("WalletId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.Navigation("Currency");
+                    b.Navigation("Transaction");
 
                     b.Navigation("Wallet");
                 });
@@ -520,6 +543,12 @@ namespace SmartWallet.Infrastructure.Data.Migrations
                         .WithMany()
                         .HasForeignKey("DestinationWalletId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SmartWallet.Domain.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("InitiatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.HasOne("SmartWallet.Domain.Entities.Wallet", "SourceWallet")
                         .WithMany()

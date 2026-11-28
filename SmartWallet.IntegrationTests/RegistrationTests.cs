@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -16,22 +15,8 @@ public class RegistrationTests
     [Fact]
     public async Task Registration_hashes_password_and_rejects_duplicate_email()
     {
-        using var connection = new SqliteConnection("DataSource=:memory:");
-        await connection.OpenAsync();
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseSetting("Jwt:Key", "integration-test-only-very-long-secret-key-123456789").ConfigureServices(services =>
-        {
-            services.RemoveAll<IEmailSender>();
-            services.AddSingleton<IEmailSender, FakeEmailSender>();
-            services.RemoveAll<DbContextOptions<SmartWalletContext>>();
-            services.RemoveAll<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<SmartWalletContext>>();
-            services.AddDbContext<SmartWalletContext>(o => o.UseSqlite(connection));
-        }));
-        using (var scope = factory.Services.CreateScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<SmartWalletContext>();
-            await context.Database.EnsureCreatedAsync();
-            await TestSeed.AddDefaultsAsync(context);
-        }
+        await using var app = await TestApp.CreateAsync();
+        var factory = app.Factory;
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         var request = new RegisterRequestDto { FirstName = "Jane", LastName = "Doe", Email = "jane@example.com", PhoneNumber = "01234567890", Password = "Password1!", ConfirmPassword = "Password1!" };
         request.Email = "test@gmail";

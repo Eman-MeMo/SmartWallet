@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using SmartWallet.Domain.Entities;
 using SmartWallet.Infrastructure.Data;
@@ -25,19 +24,22 @@ public class GenericRepositoryTests
     [Fact]
     public async Task Changes_are_persisted_only_when_unit_of_work_saves()
     {
-        await using var connection = new SqliteConnection("DataSource=:memory:");
-        await connection.OpenAsync();
-        var options = new DbContextOptionsBuilder<SmartWalletContext>().UseSqlite(connection).Options;
-        await using var context = new SmartWalletContext(options);
-        await context.Database.EnsureCreatedAsync();
+        await using var db = await SqlServerTestDb.CreateAsync(seedDefaults: false);
+        await using var context = db.CreateContext();
         Assert.Throws<InvalidOperationException>(() => new GenericRepository<AppUser>(context));
-        var unitOfWork = new UnitOfWork(context, new UnusedUsers(), new GenericRepository<Currency>(context), new GenericRepository<Wallet>(context));
+        var unitOfWork = new UnitOfWork(
+            context,
+            new UnusedUsers(),
+            new GenericRepository<Currency>(context),
+            new WalletRepository(context),
+            new TransactionRepository(context),
+            new GenericRepository<LedgerEntry>(context));
         var currencies = unitOfWork.Currencies;
         Assert.Same(currencies, unitOfWork.Currencies);
 
         var currency = new Currency { Code = "EGP", Name = "Egyptian pound" };
         await currencies.AddAsync(currency);
-        await using var observer = new SmartWalletContext(options);
+        await using var observer = db.CreateContext();
         Assert.Equal(0, await observer.Currency.CountAsync());
         await unitOfWork.SaveChangesAsync();
         Assert.Equal(1, await observer.Currency.CountAsync());
