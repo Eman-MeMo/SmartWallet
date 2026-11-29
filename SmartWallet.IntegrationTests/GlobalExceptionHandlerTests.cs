@@ -22,6 +22,9 @@ public class GlobalExceptionHandlerTests
         [new UnauthorizedAccessException(), 401],
         [new InvalidOperationException("secret-detail"), 500],
         [new InvalidRequestException("bad request"), 400],
+        [new SelfTransferException(), 422],
+        [new CurrencyMismatchException(), 422],
+        [new RecipientNotFoundException(), 404],
     ];
 
     [Theory]

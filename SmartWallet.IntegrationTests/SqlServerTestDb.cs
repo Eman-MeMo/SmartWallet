@@ -10,7 +10,7 @@ namespace SmartWallet.IntegrationTests;
 /// </summary>
 public sealed class SqlServerTestDb : IAsyncDisposable
 {
-    private const string DefaultServer = @"Server=.\SQLEXPRESS;Trusted_Connection=True;TrustServerCertificate=True";
+    private const string DefaultServer = @"Server=.;Trusted_Connection=True;TrustServerCertificate=True";
 
     private SqlServerTestDb() { }
 

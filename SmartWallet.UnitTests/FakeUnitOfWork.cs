@@ -37,16 +37,40 @@ public class FakeCurrencyRepository : FakeRepository<Currency>
         => Task.FromResult(Items.SingleOrDefault(c => c.Id == Convert.ToInt32(id)));
 }
 
+public class FakeUserRepository : FakeRepository<AppUser>, IUserRepository
+{
+    public Task<IReadOnlyList<string>> AddAsync(AppUser user, string password, CancellationToken cancellationToken) => throw new NotSupportedException();
+    public Task<AppUser?> GetByEmailAsync(string email, CancellationToken cancellationToken)
+        => Task.FromResult(Items.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase)));
+    public Task<bool> CheckPasswordAsync(AppUser user, string password, CancellationToken cancellationToken) => throw new NotSupportedException();
+    public Task<IReadOnlyList<string>> GetRolesAsync(Guid userId, CancellationToken cancellationToken) => throw new NotSupportedException();
+    public Task<bool> IsActiveAsync(Guid userId, CancellationToken cancellationToken) => throw new NotSupportedException();
+}
+
 public class FakeWalletRepository : FakeRepository<Wallet>, IWalletRepository
 {
-    /// <summary>The single wallet "stored" in this fake database.</summary>
-    public Wallet? Stored { get; set; }
+    /// <summary>Convenience for tests with a single wallet.</summary>
+    public Wallet? Stored
+    {
+        get => Items.FirstOrDefault();
+        set
+        {
+            Items.Clear();
+            if (value is not null) Items.Add(value);
+        }
+    }
+
+    /// <summary>User ids in the order their wallets were row-locked.</summary>
+    public List<Guid> LockedUserIds { get; } = [];
 
     public Task<Wallet?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
-        => Task.FromResult(Stored is not null && Stored.UserId == userId ? Stored : null);
+        => Task.FromResult(Items.FirstOrDefault(w => w.UserId == userId));
 
     public Task<Wallet?> GetByUserIdForUpdateAsync(Guid userId, CancellationToken cancellationToken = default)
-        => GetByUserIdAsync(userId, cancellationToken);
+    {
+        LockedUserIds.Add(userId);
+        return GetByUserIdAsync(userId, cancellationToken);
+    }
 }
 
 public class FakeTransactionRepository : FakeRepository<Transaction>, ITransactionRepository
@@ -83,12 +107,13 @@ public sealed class FixedTimeProvider(DateTime utcNow) : TimeProvider
 
 public class FakeUnitOfWork : IUnitOfWork
 {
+    public FakeUserRepository UserRepository { get; } = new();
     public FakeWalletRepository WalletRepository { get; } = new();
     public FakeTransactionRepository TransactionRepository { get; } = new();
     public FakeLedgerEntryRepository LedgerRepository { get; } = new();
     public FakeCurrencyRepository CurrencyRepository { get; } = new();
 
-    public IUserRepository Users { get; set; } = null!;
+    public IUserRepository Users => UserRepository;
     public IGenericRepository<Currency> Currencies => CurrencyRepository;
     public IWalletRepository Wallets => WalletRepository;
     public ITransactionRepository Transactions => TransactionRepository;

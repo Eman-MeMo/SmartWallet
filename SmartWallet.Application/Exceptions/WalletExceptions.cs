@@ -11,4 +11,5 @@ namespace SmartWallet.Application.Exceptions
     public class ConcurrencyConflictException(Exception innerException)
         : Exception("The operation conflicted with another request. Please retry.", innerException);
     public class InvalidRequestException(string message) : Exception(message);
+    public sealed class RecipientNotFoundException() : Exception("Recipient was not found or cannot receive transfers.");
 }

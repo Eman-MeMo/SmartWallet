@@ -36,6 +36,7 @@ public partial class Program
         builder.Services.AddScoped<ICurrentUser, CurrentUser>();
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<IWalletRepository, WalletRepository>();
+        builder.Services.AddScoped<ITransferService, TransferService>();
         builder.Services.AddScoped<ITransactionRepository, TransactionRepository>();
         builder.Services.AddProblemDetails();
         builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
