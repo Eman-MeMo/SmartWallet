@@ -15,9 +15,9 @@ public class WithdrawEndpointTests
     private const string Email = "a@example.com";
 
     /// <summary>App + logged-in user whose wallet holds <paramref name="balance"/>.</summary>
-    private static async Task<(TestApp App, HttpClient Client)> StartAsync(decimal balance)
+    private static async Task<(TestApp App, HttpClient Client)> StartAsync(decimal balance, bool allowDatabaseTriggers = false)
     {
-        var app = await TestApp.CreateAsync();
+        var app = await TestApp.CreateAsync(allowDatabaseTriggers: allowDatabaseTriggers);
         var client = await AuthTestHelper.CreateLoggedInClientAsync(app, Email);
         await SetBalanceAsync(app, Email, balance);
         return (app, client);
@@ -304,12 +304,12 @@ public class WithdrawEndpointTests
     [Fact]
     public async Task Failure_while_writing_the_ledger_entry_rolls_back_the_whole_withdrawal()
     {
-        var (app, client) = await StartAsync(500m);
+        var (app, client) = await StartAsync(500m, allowDatabaseTriggers: true);
         await using var _ = app; using var __ = client;
+        var before = await WalletFingerprintAsync(app);
 
-        await using (var db = app.Db.CreateContext())
-            await db.Database.ExecuteSqlRawAsync(
-                "CREATE TRIGGER reject_ledger ON [LedgerEntry] INSTEAD OF INSERT AS BEGIN THROW 50000, 'test failure', 1; END");
+        var trigger = FailureTrigger.LedgerInsert(app);
+        await trigger.InstallAsync();
 
         var failed = await PostAsync(client, WithdrawUrl, Body(100m), "k1");
 
@@ -317,8 +317,12 @@ public class WithdrawEndpointTests
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.Equal((500m, 0, 0), await SnapshotAsync(app, Email));
 
-        await using (var db = app.Db.CreateContext())
-            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_ledger");
+        var firing = trigger.AssertFiredExactlyOnce();
+        Assert.Equal(1, firing.Count("transactions"));
+        Assert.Equal(0, firing.Count("ledgerEntries"));
+        Assert.Equal(before, await WalletFingerprintAsync(app));
+
+        await trigger.DropAsync();
 
         var retry = await PostAsync(client, WithdrawUrl, Body(100m), "k1"); // the failed attempt left nothing behind
 

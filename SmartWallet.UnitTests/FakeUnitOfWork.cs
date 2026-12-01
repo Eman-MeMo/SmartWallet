@@ -1,7 +1,8 @@
-﻿using System.Linq.Expressions;
-using SmartWallet.Application.Abstractions;
+﻿using SmartWallet.Application.Abstractions;
 using SmartWallet.Application.Abstractions.Repositories;
+using SmartWallet.Application.DTOs.TransactionHistory;
 using SmartWallet.Domain.Entities;
+using System.Linq.Expressions;
 
 namespace SmartWallet.UnitTests.TestDoubles;
 
@@ -83,8 +84,29 @@ public class FakeTransactionRepository : FakeRepository<Transaction>, ITransacti
 
     public Task<Transaction?> GetByIdempotencyKeyAsync(Guid userId, string idempotencyKey, CancellationToken cancellationToken = default)
         => Task.FromResult(Items.FirstOrDefault(t => t.InitiatedByUserId == userId && t.IdempotencyKey == idempotencyKey));
-}
 
+    // ---- history (the service only validates, maps and delegates, so the fake just records the call) ----
+    public TransactionHistoryPage PageToReturn { get; set; } = new([], 0);
+    public TransactionHistoryRow? RowToReturn { get; set; }
+    public int HistoryCalls { get; private set; }
+    public (int WalletId, TransactionFilter Filter, int Page, int PageSize)? LastHistoryCall { get; private set; }
+    public (int WalletId, string Reference)? LastDetailsCall { get; private set; }
+
+    public Task<TransactionHistoryPage> GetHistoryAsync(
+        int walletId, TransactionFilter filter, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        HistoryCalls++;
+        LastHistoryCall = (walletId, filter, page, pageSize);
+        return Task.FromResult(PageToReturn);
+    }
+
+    public Task<TransactionHistoryRow?> GetForWalletAsync(
+        int walletId, string referenceNumber, CancellationToken cancellationToken = default)
+    {
+        LastDetailsCall = (walletId, referenceNumber);
+        return Task.FromResult(RowToReturn);
+    }
+}
 public class FakeLedgerEntryRepository : FakeRepository<LedgerEntry>
 {
     public override Task AddAsync(LedgerEntry entity, CancellationToken cancellationToken = default)

@@ -17,6 +17,7 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
             WalletNotFoundException => (StatusCodes.Status404NotFound, "Wallet not found."),
             InvalidRequestException => (StatusCodes.Status400BadRequest, "Invalid request."),
             RecipientNotFoundException => (StatusCodes.Status404NotFound, "Recipient not found."),
+            TransactionNotFoundException => (StatusCodes.Status404NotFound, "Transaction not found."),
             DomainException or IdempotencyConflictException => (StatusCodes.Status422UnprocessableEntity, "The request could not be processed."),
             DuplicateIdempotencyKeyException or ConcurrencyConflictException => (StatusCodes.Status409Conflict, "Conflict."),
             UnauthorizedAccessException => (StatusCodes.Status401Unauthorized, "Unauthorized."),

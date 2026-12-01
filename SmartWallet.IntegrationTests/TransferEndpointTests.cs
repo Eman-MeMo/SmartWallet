@@ -32,9 +32,9 @@ public class TransferEndpointTests
     }
 
     /// <summary>Two logged-in users, each with the given balance.</summary>
-    private static async Task<Env> StartAsync(decimal alice, decimal bob)
+    private static async Task<Env> StartAsync(decimal alice, decimal bob, bool allowDatabaseTriggers = false)
     {
-        var app = await TestApp.CreateAsync();
+        var app = await TestApp.CreateAsync(allowDatabaseTriggers: allowDatabaseTriggers);
         var aliceClient = await AuthTestHelper.CreateLoggedInClientAsync(app, Alice, "01234567890");
         var bobClient = await AuthTestHelper.CreateLoggedInClientAsync(app, Bob, "01234567891");
         await SetBalanceAsync(app, Alice, alice);
@@ -474,21 +474,107 @@ public class TransferEndpointTests
         Assert.Equal(1, (await SnapshotAsync(env.App, Alice)).Transactions);
     }
 
-    // ------------------------------------------------------------ atomicity
+    // ------------------------------------------------------------ 20 parallel transfers
+
+    [Fact]
+    public async Task Twenty_parallel_transfers_of_100_from_1000_succeed_exactly_ten_times()
+    {
+        await using var env = await StartAsync(1000m, 0m);
+
+        var responses = await Task.WhenAll(
+            Enumerable.Range(1, 20).Select(i => TransferAsync(env.AliceClient, Bob, 100m, $"twenty-{i}")));
+
+        // Exactly 10 created and 10 rejected. Any 409 (retries exhausted) or 500 shows up in this comparison.
+        var codes = responses.Select(r => (int)r.StatusCode).OrderBy(c => c).ToArray();
+        Assert.Equal(Enumerable.Repeat(201, 10).Concat(Enumerable.Repeat(422, 10)).ToArray(), codes);
+
+        // The 10 rejections are all "insufficient balance", not some other 422.
+        foreach (var rejected in responses.Where(r => r.StatusCode == HttpStatusCode.UnprocessableEntity))
+        {
+            var detail = (await rejected.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString();
+            Assert.Equal("Insufficient balance.", detail);
+        }
+
+        Assert.Equal((0m, 10, 20), await SnapshotAsync(env.App, Alice)); // balance 0, 10 transactions, 20 ledger entries
+        Assert.Equal(1000m, (await SnapshotAsync(env.App, Bob)).Balance);
+
+        // The transfers were serialized: each saw a different balance, 900, 800 ... 0 (never negative).
+        await using var db = env.App.Db.CreateContext();
+        var entries = await db.LedgerEntry.AsNoTracking().ToListAsync();
+        Assert.All(entries.GroupBy(e => e.TransactionId), g => Assert.Equal(2, g.Count()));
+        Assert.Equal(
+            Enumerable.Range(0, 10).Select(i => i * 100m),
+            entries.Where(e => e.Direction == LedgerEntryDirection.Debit).Select(e => e.BalanceAfter).OrderBy(x => x));
+        Assert.Equal(
+            Enumerable.Range(1, 10).Select(i => i * 100m),
+            entries.Where(e => e.Direction == LedgerEntryDirection.Credit).Select(e => e.BalanceAfter).OrderBy(x => x));
+    }
+
+    // ------------------------------------------------------------ asymmetric opposite transfers
+
+    [Fact]
+    public async Task Twenty_opposite_transfers_with_different_amounts_all_succeed_and_the_ledger_reconciles()
+    {
+        await using var env = await StartAsync(1000m, 1000m);
+
+        var tasks = new List<Task<HttpResponseMessage>>();
+        for (var i = 0; i < 10; i++)
+        {
+            tasks.Add(TransferAsync(env.AliceClient, Bob, 7m, $"ab-{i}"));   // Alice sends 7, ten times
+            tasks.Add(TransferAsync(env.BobClient, Alice, 3m, $"ba-{i}"));   // Bob sends 3, ten times
+        }
+        var responses = await Task.WhenAll(tasks);
+
+        Assert.Equal(Enumerable.Repeat(201, 20).ToArray(), responses.Select(r => (int)r.StatusCode).ToArray());
+
+        // Alice: 1000 - 10*7 + 10*3 = 960.  Bob: 1000 + 10*7 - 10*3 = 1040.  A lost update would break these.
+        Assert.Equal((960m, 20, 40), await SnapshotAsync(env.App, Alice));
+        Assert.Equal(1040m, (await SnapshotAsync(env.App, Bob)).Balance);
+
+        await using var db = env.App.Db.CreateContext();
+        var aliceWallet = await db.Wallet.AsNoTracking().SingleAsync(w => w.User.Email == Alice);
+        var bobWallet = await db.Wallet.AsNoTracking().SingleAsync(w => w.User.Email == Bob);
+        Assert.Equal(960m, aliceWallet.AvailableBalance);
+        Assert.Equal(1040m, bobWallet.AvailableBalance);
+
+        var entries = await db.LedgerEntry.AsNoTracking().OrderBy(e => e.Id).ToListAsync();
+        Assert.Equal(40, entries.Count);
+        Assert.All(entries.GroupBy(e => e.TransactionId), g => Assert.Equal(2, g.Count()));
+
+        var aliceEntries = entries.Where(e => e.WalletId == aliceWallet.Id).ToList();
+        Assert.Equal(10, aliceEntries.Count(e => e.Direction == LedgerEntryDirection.Debit && e.Amount == 7m));
+        Assert.Equal(10, aliceEntries.Count(e => e.Direction == LedgerEntryDirection.Credit && e.Amount == 3m));
+        var bobEntries = entries.Where(e => e.WalletId == bobWallet.Id).ToList();
+        Assert.Equal(10, bobEntries.Count(e => e.Direction == LedgerEntryDirection.Credit && e.Amount == 7m));
+        Assert.Equal(10, bobEntries.Count(e => e.Direction == LedgerEntryDirection.Debit && e.Amount == 3m));
+
+        // Replaying each wallet's entries in order reproduces every BalanceAfter and ends at the final balance.
+        AssertLedgerReplays(aliceEntries, start: 1000m, expectedFinal: 960m);
+        AssertLedgerReplays(bobEntries, start: 1000m, expectedFinal: 1040m);
+    }
+
+    private static void AssertLedgerReplays(IEnumerable<LedgerEntry> entriesInOrder, decimal start, decimal expectedFinal)
+    {
+        var running = start;
+        foreach (var entry in entriesInOrder)
+        {
+            running += entry.Direction == LedgerEntryDirection.Credit ? entry.Amount : -entry.Amount;
+            Assert.Equal(running, entry.BalanceAfter);
+        }
+        Assert.Equal(expectedFinal, running);
+    }
+
+    // ------------------------------------------------------------ atomicity and failure injection
 
     [Fact]
     public async Task Failure_in_the_middle_of_a_transfer_rolls_everything_back()
     {
-        await using var env = await StartAsync(500m, 100m);
+        await using var env = await StartAsync(500m, 100m, allowDatabaseTriggers: true);
+        var before = await WalletFingerprintAsync(env.App);
 
         // The debit side is processed first; make the credit side's ledger entry fail.
-        await using (var db = env.App.Db.CreateContext())
-            await db.Database.ExecuteSqlRawAsync(@"
-                CREATE TRIGGER fail_credit_entry ON [LedgerEntry] AFTER INSERT AS
-                BEGIN
-                    IF EXISTS (SELECT 1 FROM inserted WHERE Direction = 1)
-                        THROW 50000, 'test failure', 1;
-                END");
+        var trigger = FailureTrigger.CreditLedgerInsert(env.App);
+        await trigger.InstallAsync();
 
         var failed = await TransferAsync(env.AliceClient, Bob, 100m, "k1");
 
@@ -496,13 +582,84 @@ public class TransferEndpointTests
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         await AssertNothingChangedAsync(env, 500m, 100m);
 
-        await using (var db = env.App.Db.CreateContext())
-            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_credit_entry");
+        // Fired once at the credit entry; the Transaction row already existed at that moment.
+        var firing = trigger.AssertFiredExactlyOnce();
+        Assert.Equal(1, firing.Count("transactions"));
+        Assert.True(firing.Count("ledgerEntries") >= 1, firing.Message);
+        Assert.Equal(before, await WalletFingerprintAsync(env.App));
+
+        await trigger.DropAsync();
 
         var retry = await TransferAsync(env.AliceClient, Bob, 100m, "k1"); // the failed attempt left nothing behind
 
         Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
         Assert.Equal((400m, 1, 2), await SnapshotAsync(env.App, Alice));
         Assert.Equal(200m, (await SnapshotAsync(env.App, Bob)).Balance);
+    }
+
+    [Theory]
+    [InlineData("credit-wallet-update")]
+    [InlineData("debit-ledger-entry-insert")]
+    [InlineData("transaction-insert")]
+    public async Task Failure_injected_into_a_transfer_rolls_everything_back_and_the_same_key_then_succeeds_exactly_once(
+        string failurePoint)
+    {
+        await using var env = await StartAsync(500m, 100m, allowDatabaseTriggers: true);
+        var before = await WalletFingerprintAsync(env.App);
+        var trigger = FailureTrigger.ForTransferPoint(env.App, failurePoint);
+        await trigger.InstallAsync();
+
+        var failed = await TransferAsync(env.AliceClient, Bob, 100m, "k1");
+
+        // Both balances unchanged, no Transaction and no LedgerEntry survived.
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        await AssertNothingChangedAsync(env, 500m, 100m);
+
+        // It failed at the statement we aimed at, and the wallets are byte-for-byte as before.
+        var firing = trigger.AssertFiredExactlyOnce();
+        await AssertFailedAtIntendedPointAsync(env, failurePoint, firing);
+        Assert.Equal(before, await WalletFingerprintAsync(env.App));
+
+        await trigger.DropAsync();
+
+        // Same Idempotency-Key: the failed attempt left nothing behind, so it now succeeds.
+        var retry = await TransferAsync(env.AliceClient, Bob, 100m, "k1");
+
+        Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
+        Assert.Equal((400m, 1, 2), await SnapshotAsync(env.App, Alice));
+        Assert.Equal(200m, (await SnapshotAsync(env.App, Bob)).Balance);
+
+        // ...and exactly once: another repeat is a replay and moves nothing.
+        var repeat = await TransferAsync(env.AliceClient, Bob, 100m, "k1");
+
+        Assert.Equal(HttpStatusCode.OK, repeat.StatusCode);
+        Assert.Equal("true", repeat.Headers.GetValues("Idempotent-Replayed").Single());
+        Assert.Equal((400m, 1, 2), await SnapshotAsync(env.App, Alice));
+        Assert.Equal(200m, (await SnapshotAsync(env.App, Bob)).Balance);
+    }
+
+    private static async Task AssertFailedAtIntendedPointAsync(Env env, string failurePoint, FailureTrigger.Firing firing)
+    {
+        switch (failurePoint)
+        {
+            case "credit-wallet-update":
+                // AFTER UPDATE sees its own statement: the recipient already had the new balance inside the transaction.
+                await using (var db = env.App.Db.CreateContext())
+                {
+                    var bobWalletId = (await db.Wallet.AsNoTracking().SingleAsync(w => w.User.Email == Bob)).Id;
+                    Assert.Equal(200m, firing.WalletBalances[bobWalletId]);
+                }
+                break;
+            case "debit-ledger-entry-insert":
+                Assert.Equal(1, firing.Count("transactions"));          // inserted before any ledger entry (foreign key)
+                Assert.True(firing.Count("ledgerEntries") >= 1, firing.Message);
+                break;
+            case "transaction-insert":
+                Assert.Equal(0, firing.Count("transactions"));          // INSTEAD OF: the insert never happened
+                Assert.Equal(0, firing.Count("ledgerEntries"));
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(failurePoint));
+        }
     }
 }

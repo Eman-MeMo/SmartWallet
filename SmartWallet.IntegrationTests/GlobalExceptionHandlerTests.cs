@@ -25,6 +25,7 @@ public class GlobalExceptionHandlerTests
         [new SelfTransferException(), 422],
         [new CurrencyMismatchException(), 422],
         [new RecipientNotFoundException(), 404],
+        [new TransactionNotFoundException(), 404]
     ];
 
     [Theory]

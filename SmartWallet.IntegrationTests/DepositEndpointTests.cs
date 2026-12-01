@@ -249,13 +249,13 @@ public class DepositEndpointTests
     [Fact]
     public async Task Failure_while_writing_the_ledger_entry_rolls_back_the_whole_deposit()
     {
-        await using var app = await TestApp.CreateAsync();
+        await using var app = await TestApp.CreateAsync(allowDatabaseTriggers: true);
         using var client = await AuthTestHelper.CreateLoggedInClientAsync(app, "a@example.com");
+        var before = await WalletApiTestHelper.WalletFingerprintAsync(app);
 
         // Make every LedgerEntry insert fail.
-        await using (var db = app.Db.CreateContext())
-            await db.Database.ExecuteSqlRawAsync(
-                "CREATE TRIGGER reject_ledger ON [LedgerEntry] INSTEAD OF INSERT AS BEGIN THROW 50000, 'test failure', 1; END");
+        var trigger = FailureTrigger.LedgerInsert(app);
+        await trigger.InstallAsync();
 
         var failed = await PostAsync(client, Body(100m), "k1");
 
@@ -263,11 +263,16 @@ public class DepositEndpointTests
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.Equal((0m, 0, 0), await SnapshotAsync(app, "a@example.com"));
 
-        // The failed attempt left nothing behind: once the fault is gone, the same key works.
-        await using (var db = app.Db.CreateContext())
-            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_ledger");
+        // The trigger fired once at the ledger insert; the Transaction row already existed at that moment...
+        var firing = trigger.AssertFiredExactlyOnce();
+        Assert.Equal(1, firing.Count("transactions"));
+        Assert.Equal(0, firing.Count("ledgerEntries"));
+        // ...yet the wallet is byte-for-byte as before (balance, status and RowVersion).
+        Assert.Equal(before, await WalletApiTestHelper.WalletFingerprintAsync(app));
 
-        var retry = await PostAsync(client, Body(100m), "k1");
+        await trigger.DropAsync();
+
+        var retry = await PostAsync(client, Body(100m), "k1"); // the failed attempt left nothing behind
 
         Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
         Assert.Equal((100m, 1, 1), await SnapshotAsync(app, "a@example.com"));

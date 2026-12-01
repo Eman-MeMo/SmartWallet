@@ -1,10 +1,11 @@
-using System.Linq.Expressions;
 using SmartWallet.Application.Abstractions;
 using SmartWallet.Application.Abstractions.Repositories;
 using SmartWallet.Application.DTOs.Auth;
+using SmartWallet.Application.DTOs.TransactionHistory;
 using SmartWallet.Application.Exceptions;
 using SmartWallet.Application.Services;
 using SmartWallet.Domain.Entities;
+using System.Linq.Expressions;
 namespace SmartWallet.UnitTests;
 
 public class RegistrationTests
@@ -54,6 +55,8 @@ public class RegistrationTests
     private sealed class TransactionRepository : FakeRepository<Transaction>, ITransactionRepository
     {
         public Task<Transaction?> GetByIdempotencyKeyAsync(Guid userId, string idempotencyKey, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransactionHistoryPage> GetHistoryAsync(int walletId, TransactionFilter filter, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TransactionHistoryRow?> GetForWalletAsync(int walletId, string referenceNumber, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class LedgerEntryRepository : FakeRepository<LedgerEntry> { }

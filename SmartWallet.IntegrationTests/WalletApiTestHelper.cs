@@ -36,4 +36,11 @@ public static class WalletApiTestHelper
         wallet.AvailableBalance = balance;
         await db.SaveChangesAsync();
     }
+    public static async Task<string> WalletFingerprintAsync(TestApp app)
+    {
+        await using var db = app.Db.CreateContext();
+        var wallets = await db.Wallet.AsNoTracking().OrderBy(w => w.Id).ToListAsync();
+        return string.Join(";", wallets.Select(w =>
+            $"{w.Id}:{w.AvailableBalance}:{w.Status}:{Convert.ToHexString(w.RowVersion)}"));
+    }
 }
