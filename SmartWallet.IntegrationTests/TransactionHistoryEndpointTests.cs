@@ -517,4 +517,98 @@ public class TransactionHistoryEndpointTests
 
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"{ListUrl}/{new string('X', 41)}")).StatusCode);
     }
+    // ------------------------------------------------------------ filters in pairs
+
+    [Fact]
+    public async Task Type_combines_with_from_to_and_status_and_each_pair_works()
+    {
+        await using var app = await TestApp.CreateAsync();
+        using var client = await AuthTestHelper.CreateLoggedInClientAsync(app, Alice);
+        var (d, w) = await SeedMixedAsync(app);
+        // Newest first: d4 (+4h), d3 (+3h), w1 (+2h30), d2 (+2h), w0 (+1h30), d1 (+1h), d0 (+0h)
+
+        async Task<string[]> Query(string query) => References(await GetJsonAsync(client, $"{ListUrl}?{query}"));
+
+        Assert.Equal(new[] { d[4], d[3], d[2] }, await Query($"type=Deposit&from={Iso(Base.AddHours(2))}"));
+        Assert.Equal(new[] { d[1], d[0] }, await Query($"type=Deposit&to={Iso(Base.AddHours(2))}")); // to is exclusive: +2h is out
+        Assert.Equal(new[] { d[2], d[1] }, await Query($"type=Deposit&from={Iso(Base.AddHours(1))}&to={Iso(Base.AddHours(3))}"));
+        Assert.Equal(new[] { w[0] }, await Query($"type=Withdrawal&from={Iso(Base.AddHours(1))}&to={Iso(Base.AddHours(2))}"));
+        Assert.Empty(await Query($"type=Withdrawal&from={Iso(Base.AddHours(3))}"));
+        Assert.Equal(new[] { w[1], w[0] }, await Query("type=Withdrawal&status=Completed"));
+        Assert.Equal(new[] { d[2], w[0] },
+            await Query($"status=Completed&from={Iso(Base.AddMinutes(90))}&to={Iso(Base.AddMinutes(150))}")); // +1h30 in, +2h30 out
+    }
+
+    // ------------------------------------------------------------ UTC handling at the API
+
+    [Fact]
+    public async Task Dates_with_an_offset_or_without_one_are_read_as_utc()
+    {
+        await using var app = await TestApp.CreateAsync();
+        using var client = await AuthTestHelper.CreateLoggedInClientAsync(app, Alice);
+        var (d, _) = await SeedMixedAsync(app); // d[0] is exactly 2026-11-01T00:00:00Z
+
+        async Task<string[]> Query(string from) => References(await GetJsonAsync(client, $"{ListUrl}?type=Deposit&from={Uri.EscapeDataString(from)}"));
+
+        // 02:00 at +02:00 is exactly midnight UTC: from is inclusive, one second later excludes it.
+        Assert.Contains(d[0], await Query("2026-11-01T02:00:00+02:00"));
+        Assert.DoesNotContain(d[0], await Query("2026-11-01T02:00:01+02:00"));
+        // No offset means UTC.
+        Assert.Contains(d[0], await Query("2026-11-01T00:00:00"));
+        Assert.DoesNotContain(d[0], await Query("2026-11-01T00:00:01"));
+        // Offset in the other direction: 00:00 at -02:00 is 02:00 UTC, so +0h and +1h are out and +2h is in.
+        Assert.Equal(new[] { d[4], d[3], d[2] }, await Query("2026-11-01T00:00:00-02:00"));
+    }
+
+    // ------------------------------------------------------------ page size 100 on real data
+
+    [Fact]
+    public async Task A_page_size_of_100_returns_100_rows_and_the_rest_goes_to_page_2()
+    {
+        await using var app = await TestApp.CreateAsync();
+        using var client = await AuthTestHelper.CreateLoggedInClientAsync(app, Alice);
+        var seeded = new List<string>();
+        for (var i = 0; i < 101; i++)
+            seeded.Add(await SeedTransactionAsync(app, Alice, TransactionType.Deposit, 10m, Base.AddMinutes(i)));
+
+        var page1 = await GetJsonAsync(client, $"{ListUrl}?pageSize=100");
+        var page2 = await GetJsonAsync(client, $"{ListUrl}?pageSize=100&page=2");
+
+        Assert.Equal(100, References(page1).Length);
+        Assert.Equal(101, page1.GetProperty("totalCount").GetInt32());
+        Assert.Equal(2, page1.GetProperty("totalPages").GetInt32());
+        Assert.Equal(new[] { seeded[0] }, References(page2)); // the oldest one
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"{ListUrl}?pageSize=101")).StatusCode);
+    }
+
+    // ------------------------------------------------------------ a third user
+
+    [Fact]
+    public async Task A_third_user_cannot_see_a_transfer_between_two_other_users()
+    {
+        await using var app = await TestApp.CreateAsync();
+        using var alice = await AuthTestHelper.CreateLoggedInClientAsync(app, Alice, "01234567890");
+        using var bob = await AuthTestHelper.CreateLoggedInClientAsync(app, Bob, "01234567891");
+        using var carol = await AuthTestHelper.CreateLoggedInClientAsync(app, "c@example.com", "01234567892");
+        await SetBalanceAsync(app, Alice, 500m);
+
+        var transfer = await PostAsync(alice, "/api/wallet/transfer",
+            System.Text.Json.JsonSerializer.Serialize(new { recipientEmail = Bob, amount = 100m }), "t1");
+        Assert.Equal(HttpStatusCode.Created, transfer.StatusCode);
+        var reference = (await transfer.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("referenceNumber").GetString()!;
+
+        // The two parties can open it; a third user gets the same 404 as for a reference that does not exist.
+        Assert.Equal(HttpStatusCode.OK, (await alice.GetAsync($"{ListUrl}/{reference}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await bob.GetAsync($"{ListUrl}/{reference}")).StatusCode);
+        var denied = await carol.GetAsync($"{ListUrl}/{reference}");
+        var unknown = await carol.GetAsync($"{ListUrl}/TXN-20261201-000000000000");
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Equal(
+            (await unknown.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString(),
+            (await denied.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+
+        // And it does not show in her list either.
+        Assert.Equal(0, (await GetJsonAsync(carol, ListUrl)).GetProperty("totalCount").GetInt32());
+    }
 }

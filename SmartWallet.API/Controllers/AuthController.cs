@@ -22,6 +22,8 @@ public class AuthController(
     IAccountSecurityService accountSecurity,
     ILogger<AuthController> logger) : ControllerBase
 {
+    [AllowAnonymous]
+    [IgnoreAntiforgeryToken]
     [HttpPost("register")]
     [EnableRateLimiting("verification")]
     public async Task<IActionResult> Register([FromBody] RegisterRequestDto request, CancellationToken cancellationToken)
@@ -42,6 +44,8 @@ public class AuthController(
         return StatusCode(StatusCodes.Status201Created, new { userId = result.UserId, verificationEmailSent });
     }
 
+    [AllowAnonymous]
+    [IgnoreAntiforgeryToken]
     [HttpPost("verify-email")]
     [EnableRateLimiting("verification")]
     public async Task<IActionResult> VerifyEmail([FromBody] EmailVerificationRequestDto request, CancellationToken cancellationToken)
@@ -52,6 +56,8 @@ public class AuthController(
         return Ok(new { message = "Email confirmed." });
     }
 
+    [AllowAnonymous]
+    [IgnoreAntiforgeryToken]
     [HttpPost("resend-email-verification")]
     [EnableRateLimiting("verification")]
     public async Task<IActionResult> ResendEmail([FromBody] ResendVerificationRequestDto request, CancellationToken cancellationToken)
@@ -66,6 +72,9 @@ public class AuthController(
         }
         return Ok(new { message = "If the account is eligible, a verification email will be sent." });
     }
+
+    [AllowAnonymous]
+    [ValidateAntiForgeryToken]
     [HttpGet("csrf")]
     public IActionResult GetCsrfToken()
     {
@@ -74,9 +83,10 @@ public class AuthController(
         return Ok(new { token = tokens.RequestToken });
     }
 
+    [AllowAnonymous]
+    [ValidateAntiForgeryToken]
     [HttpPost("login")]
     [EnableRateLimiting("login")]
-    [ValidateAntiForgeryToken]
     public async Task<IActionResult> Login([FromBody] LoginRequestDto request, [FromHeader(Name = "X-CSRF-TOKEN")] string csrfToken, CancellationToken cancellationToken)
     {
         var loginResult = await loginService.LoginAsync(request, cancellationToken);
@@ -97,6 +107,8 @@ public class AuthController(
         return NoContent();
     }
 
+    [AllowAnonymous]
+    [IgnoreAntiforgeryToken]
     [HttpPost("forgot-password")]
     [EnableRateLimiting("verification")]
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequestDto request, CancellationToken cancellationToken)
@@ -109,6 +121,8 @@ public class AuthController(
         return Ok(new { message = "If the account is eligible, a reset email will be sent." });
     }
 
+    [AllowAnonymous]
+    [IgnoreAntiforgeryToken]
     [HttpPost("reset-password")]
     [EnableRateLimiting("verification")]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequestDto request, CancellationToken cancellationToken)
@@ -160,8 +174,10 @@ public class AuthController(
         Response.Headers.CacheControl = "no-store";
         return NoContent();
     }
+
     [Authorize]
     [HttpGet("me")]
+    [ValidateAntiForgeryToken]
     public IActionResult Me()
     {
         return Ok(new { userId = User.FindFirstValue(ClaimTypes.NameIdentifier) });

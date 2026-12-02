@@ -1,3 +1,6 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using SmartWallet.Application.Abstractions.Services;
 using System.Text;
 using System.Security.Claims;
@@ -21,10 +24,18 @@ using SmartWallet.Application.Services;
 namespace SmartWallet.API;
 public partial class Program
 {
+    private static string RateLimitKey(HttpContext context)
+    => context.User.FindFirstValue(ClaimTypes.NameIdentifier) is { Length: > 0 } id
+        ? $"user:{id}"
+        : $"ip:{context.Connection.RemoteIpAddress}";
+
     public static void Main(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
-        builder.Services.AddControllersWithViews();
+        builder.Services.AddControllersWithViews(options =>
+        {
+            options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
+        });
         builder.Services.AddOpenApi();
         builder.Services.AddEndpointsApiExplorer();
         builder.Services.AddSwaggerGen();
@@ -34,6 +45,7 @@ public partial class Program
         builder.Services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
         builder.Services.AddScoped<IUserRepository, UserRepository>();
         builder.Services.AddScoped<ICurrentUser, CurrentUser>();
+
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<IWalletRepository, WalletRepository>();
         builder.Services.AddScoped<ITransferService, TransferService>();
@@ -76,7 +88,8 @@ public partial class Program
                 ValidateAudience = true, ValidAudience = audience,
                 ValidateIssuerSigningKey = true, IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
                 ValidateLifetime = true, ClockSkew = TimeSpan.Zero,
-                ValidAlgorithms = [SecurityAlgorithms.HmacSha256]
+                ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+
             };
             options.Events = new JwtBearerEvents
             {
@@ -114,29 +127,53 @@ public partial class Program
                 }
             };
         });
-        builder.Services.AddAuthorization();
+        builder.Services.AddAuthorization(options =>
+        {
+            options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+        });
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = async (context, cancellationToken) =>
+            {
+                var response = context.HttpContext.Response;
+                response.StatusCode = StatusCodes.Status429TooManyRequests;
+                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                    response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+
+                await response.WriteAsJsonAsync(
+                    new ProblemDetails { Status = StatusCodes.Status429TooManyRequests, Title = "Too many requests.", Detail = "Slow down and try again shortly." },
+                    options: null, contentType: "application/problem+json", cancellationToken: cancellationToken);
+            };
+
             options.AddPolicy("verification", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+
+            var moneyPerMinute = builder.Configuration.GetValue("RateLimiting:MoneyPerMinute", 30);
+            var readPerMinute = builder.Configuration.GetValue("RateLimiting:ReadPerMinute", 120);
+            options.AddPolicy("money", context => RateLimitPartition.GetFixedWindowLimiter(
+                RateLimitKey(context),
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = moneyPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+            options.AddPolicy("wallet-read", context => RateLimitPartition.GetFixedWindowLimiter(
+                RateLimitKey(context),
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = readPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         });
         var app = builder.Build();
         if (app.Environment.IsDevelopment())
         {
-            app.MapOpenApi();
+            app.MapOpenApi().AllowAnonymous();
             app.UseSwagger();
             app.UseSwaggerUI();
         }
         app.UseExceptionHandler();
         app.UseHttpsRedirection();
         app.UseRouting();
-        app.UseRateLimiter();
         app.UseAuthentication();
+        app.UseRateLimiter();
         app.UseAuthorization();
         app.MapControllers();
         app.Run();

@@ -90,7 +90,8 @@ public sealed class FailureTrigger
 
     /// <summary>
     /// Proves the trigger fired: the server logged a SqlException (error 50000) raised BY this trigger, carrying this
-    /// failure point, once, while saving changes. Returns what the database looked like when it fired.
+    /// failure point, exactly once (counted as distinct exception instances, because one failure is logged by several
+    /// components), while saving changes, inside an open transaction. Returns what the database looked like when it fired.
     /// </summary>
     public Firing AssertFiredExactlyOnce()
     {
@@ -113,7 +114,12 @@ public sealed class FailureTrigger
         // The failure happened while writing (SaveChanges), not while reading.
         Assert.Contains(hits, h => Chain(h.Entry.Exception).Any(e => e is DbUpdateException));
 
-        return new Firing(sql.Message);
+        var firing = new Firing(sql.Message);
+
+        // A trigger always runs inside the transaction of the statement that fired it.
+        Assert.True(firing.Count("trancount") >= 1, "The trigger ran outside any transaction. " + firing.Message);
+
+        return firing;
     }
 
     /// <summary>Drops the trigger and checks it is really gone.</summary>
@@ -136,39 +142,71 @@ public sealed class FailureTrigger
             yield return current;
     }
 
-    /// <summary>Evaluated INSIDE the failing transaction, so it shows what had already been written at that moment.</summary>
+    /// <summary>
+    /// Evaluated INSIDE the failing transaction, so it shows what had already been written at that moment.
+    /// Numeric fields are plain counts; walletBalances is a list of id:balance pairs and is EMPTY when there are no wallets.
+    /// </summary>
     private static string Snapshot(string point)
         => "CONCAT('fail_injection|point=" + point + "'," +
+           " '|trancount=', @@TRANCOUNT," +
            " '|users=', (SELECT COUNT(*) FROM [AspNetUsers])," +
            " '|userRoles=', (SELECT COUNT(*) FROM [AspNetUserRoles])," +
            " '|transactions=', (SELECT COUNT(*) FROM [Transaction])," +
            " '|ledgerEntries=', (SELECT COUNT(*) FROM [LedgerEntry])," +
-           " '|wallets=', COALESCE((SELECT STRING_AGG(CONCAT(Id, ':', AvailableBalance), ',') WITHIN GROUP (ORDER BY Id) FROM [Wallet]), ''))";
+           " '|walletCount=', (SELECT COUNT(*) FROM [Wallet])," +
+           " '|walletBalances=', COALESCE((SELECT STRING_AGG(CONCAT(Id, ':', AvailableBalance), ',') WITHIN GROUP (ORDER BY Id) FROM [Wallet]), ''))";
 
     /// <summary>The database as it was, inside the transaction, at the instant the trigger fired.</summary>
     public sealed class Firing
     {
         public Firing(string message)
         {
-            Message = message;
-            Fields = message.Split('|').Skip(1)
+            // SqlClient joins every error of a batch into Message, separated by line breaks. Ours is always the first line.
+            Message = message.Split('\n')[0].TrimEnd('\r');
+
+            Fields = Message.Split('|').Skip(1)
                 .Select(part => (Index: part.IndexOf('='), Part: part))
                 .Where(x => x.Index > 0)
                 .ToDictionary(x => x.Part[..x.Index], x => x.Part[(x.Index + 1)..]);
-
-            WalletBalances = Fields.GetValueOrDefault("wallets", "")
-                .Split(',', StringSplitOptions.RemoveEmptyEntries)
-                .Select(pair => pair.Split(':'))
-                .ToDictionary(
-                    p => int.Parse(p[0], CultureInfo.InvariantCulture),
-                    p => decimal.Parse(p[1], CultureInfo.InvariantCulture));
         }
 
         public string Message { get; }
         public IReadOnlyDictionary<string, string> Fields { get; }
-        public IReadOnlyDictionary<int, decimal> WalletBalances { get; }
 
-        public int Count(string field) => int.Parse(Fields[field], CultureInfo.InvariantCulture);
+        /// <summary>A numeric snapshot field (users, transactions, walletCount...). Explains itself if it is missing or not a number.</summary>
+        public int Count(string field)
+        {
+            if (!Fields.TryGetValue(field, out var raw))
+                throw new InvalidOperationException(
+                    $"The snapshot has no field '{field}'. Fields: {string.Join(", ", Fields.Keys)}. Message: {Message}");
+
+            if (!int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var value))
+                throw new InvalidOperationException(
+                    $"Snapshot field '{field}' is not a count (value: '{raw}'). Message: {Message}");
+
+            return value;
+        }
+
+        /// <summary>Wallet id to balance, as they were inside the failing transaction. Empty when no wallet existed yet.</summary>
+        public IReadOnlyDictionary<int, decimal> WalletBalances
+        {
+            get
+            {
+                var raw = Fields.GetValueOrDefault("walletBalances", "");
+                var result = new Dictionary<int, decimal>();
+                foreach (var pair in raw.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var parts = pair.Split(':');
+                    if (parts.Length != 2 ||
+                        !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var id) ||
+                        !decimal.TryParse(parts[1], NumberStyles.Number, CultureInfo.InvariantCulture, out var balance))
+                        throw new InvalidOperationException($"Snapshot field 'walletBalances' is malformed ('{raw}'). Message: {Message}");
+
+                    result[id] = balance;
+                }
+                return result;
+            }
+        }
 
         public override string ToString() => Message;
     }

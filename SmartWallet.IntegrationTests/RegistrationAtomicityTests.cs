@@ -39,12 +39,17 @@ public class RegistrationAtomicityTests
         Assert.Equal(0, await db.Wallet.CountAsync());
         Assert.Null(((FakeEmailSender)factory.Services.GetRequiredService<IEmailSender>()).LastMessage);
 
-        // The trigger really fired, once, at the wallet insert, while the user row already existed in the same
-        // transaction (the wallet has a foreign key to it). The assertions above show it is all gone afterwards.
+        // The trigger fired exactly once, at the wallet insert (checked inside AssertFiredExactlyOnce).
         var firing = trigger.AssertFiredExactlyOnce();
-        Assert.Equal(1, firing.Count("users"));
-        Assert.Equal(0, firing.Count("wallets"));
 
+        // At that moment the user row was already visible inside the open transaction...
+        Assert.Equal(1, firing.Count("users"));
+        // ...and the wallet was not there yet (INSTEAD OF: its insert never happened).
+        Assert.Equal(0, firing.Count("walletCount"));
+        Assert.Empty(firing.WalletBalances);
+
+        // The assertions above (nothing left afterwards) show the user was uncommitted: it was inside that transaction
+        // and the rollback removed it.
         await trigger.DropAsync();
     }
 }

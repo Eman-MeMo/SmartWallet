@@ -29,34 +29,43 @@ public sealed class TestApp : IAsyncDisposable
     /// <param name="allowDatabaseTriggers">
     /// Set to true in tests that create triggers to inject failures (see <see cref="TriggerFriendlyContext"/>).
     /// </param>
-    public static async Task<TestApp> CreateAsync(bool seedDefaults = true, bool allowDatabaseTriggers = false)
+    /// <param name="settings">Extra configuration for this app, e.g. "RateLimiting:MoneyPerMinute".</param>
+    public static async Task<TestApp> CreateAsync(
+        bool seedDefaults = true,
+        bool allowDatabaseTriggers = false,
+        IReadOnlyDictionary<string, string?>? settings = null)
     {
         var db = await SqlServerTestDb.CreateAsync(seedDefaults);
         var logs = new CapturingLoggerProvider();
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            builder.UseSetting("Jwt:Key", "integration-test-only-very-long-secret-key-123456789")
-                .ConfigureServices(services =>
+        {
+            builder.UseSetting("Jwt:Key", "integration-test-only-very-long-secret-key-123456789");
+            foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
+                builder.UseSetting(key, value);
+
+            builder.ConfigureServices(services =>
+            {
+                services.AddSingleton<ILoggerProvider>(logs);
+
+                services.RemoveAll<DbContextOptions<SmartWalletContext>>();
+                services.RemoveAll<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<SmartWalletContext>>();
+                services.RemoveAll<SmartWalletContext>(); // drop the registration made by Program.cs
+
+                if (allowDatabaseTriggers)
                 {
-                    services.AddSingleton<ILoggerProvider>(logs);
+                    var options = new DbContextOptionsBuilder<SmartWalletContext>().UseSqlServer(db.ConnectionString).Options;
+                    services.AddSingleton(options);
+                    services.AddScoped<SmartWalletContext, TriggerFriendlyContext>();
+                }
+                else
+                {
+                    services.AddDbContext<SmartWalletContext>(o => o.UseSqlServer(db.ConnectionString));
+                }
 
-                    services.RemoveAll<DbContextOptions<SmartWalletContext>>();
-                    services.RemoveAll<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<SmartWalletContext>>();
-                    services.RemoveAll<SmartWalletContext>(); // drop the registration made by Program.cs
-
-                    if (allowDatabaseTriggers)
-                    {
-                        var options = new DbContextOptionsBuilder<SmartWalletContext>().UseSqlServer(db.ConnectionString).Options;
-                        services.AddSingleton(options);
-                        services.AddScoped<SmartWalletContext, TriggerFriendlyContext>();
-                    }
-                    else
-                    {
-                        services.AddDbContext<SmartWalletContext>(o => o.UseSqlServer(db.ConnectionString));
-                    }
-
-                    services.RemoveAll<IEmailSender>();
-                    services.AddSingleton<IEmailSender, FakeEmailSender>();
-                }));
+                services.RemoveAll<IEmailSender>();
+                services.AddSingleton<IEmailSender, FakeEmailSender>();
+            });
+        });
         return new TestApp(db, factory, logs);
     }
 

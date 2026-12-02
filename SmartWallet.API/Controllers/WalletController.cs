@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using SmartWallet.Application.Abstractions.Services;
 using SmartWallet.Application.DTOs.Transactions;
 using SmartWallet.Application.DTOs.Wallet;
@@ -13,12 +14,14 @@ namespace SmartWallet.API.Controllers;
 public class WalletController(IWalletService walletService, ITransferService transferService) : ControllerBase
 {
     [HttpGet("me")]
+    [EnableRateLimiting("wallet-read")]
     public async Task<ActionResult<WalletDto>> GetMyWallet(CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
         return Ok(await walletService.GetMyWalletAsync(cancellationToken));
     }
     [HttpPost("deposit")]
+    [EnableRateLimiting("money")]
     [ValidateAntiForgeryToken]
     public async Task<ActionResult<TransactionResultDto>> Deposit(
         [FromBody] DepositRequestDto request,
@@ -39,6 +42,7 @@ public class WalletController(IWalletService walletService, ITransferService tra
     }
 
     [HttpPost("withdraw")]
+    [EnableRateLimiting("money")]
     [ValidateAntiForgeryToken]
     public async Task<ActionResult<TransactionResultDto>> Withdraw(
         [FromBody] WithdrawRequestDto request,
@@ -58,6 +62,7 @@ public class WalletController(IWalletService walletService, ITransferService tra
         return StatusCode(StatusCodes.Status201Created, outcome.Value);
     }
     [HttpPost("transfer")]
+    [EnableRateLimiting("money")]
     [ValidateAntiForgeryToken]
     public async Task<ActionResult<TransactionResultDto>> Transfer(
         [FromBody] TransferRequestDto request,
