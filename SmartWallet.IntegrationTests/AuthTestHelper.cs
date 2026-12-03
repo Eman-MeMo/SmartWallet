@@ -49,7 +49,12 @@ public static class AuthTestHelper
     public static async Task RefreshCsrfAsync(HttpClient client)
     {
         client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
-        var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
+        using var response = await client.GetAsync("/api/auth/csrf");
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode,
+            $"GET /api/auth/csrf returned {(int)response.StatusCode}. Headers: {response.Headers} Body: {body}");
+
+        var csrf = JsonSerializer.Deserialize<JsonElement>(body);
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
     }
 }

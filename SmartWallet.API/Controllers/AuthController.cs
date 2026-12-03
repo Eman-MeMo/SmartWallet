@@ -74,7 +74,6 @@ public class AuthController(
     }
 
     [AllowAnonymous]
-    [ValidateAntiForgeryToken]
     [HttpGet("csrf")]
     public IActionResult GetCsrfToken()
     {
@@ -177,7 +176,6 @@ public class AuthController(
 
     [Authorize]
     [HttpGet("me")]
-    [ValidateAntiForgeryToken]
     public IActionResult Me()
     {
         return Ok(new { userId = User.FindFirstValue(ClaimTypes.NameIdentifier) });

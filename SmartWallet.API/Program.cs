@@ -122,7 +122,11 @@ public partial class Program
                 },
                 OnMessageReceived = context =>
                 {
-                    context.Token = context.Request.Cookies["smartwallet_access"];
+                    var token = context.Request.Cookies["smartwallet_access"];
+                    if (string.IsNullOrEmpty(token))
+                        context.NoResult(); 
+                    else
+                        context.Token = token;
                     return Task.CompletedTask;
                 }
             };

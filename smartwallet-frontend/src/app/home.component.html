@@ -1,0 +1,13 @@
+<div class="foundation">
+  <aside class="sidebar"><div class="brand"><span>S</span> SmartWallet</div><small>YOUR WALLET, SIMPLIFIED</small></aside>
+  <main>
+    <p class="eyebrow">WELCOME TO SMARTWALLET</p>
+    <h1>A smarter way to<br><em>manage your money.</em></h1>
+    <p>Simple, secure, and designed around you.</p>
+    <section class="card" aria-live="polite" aria-atomic="true">
+      @if (state === 'loading') { <strong>Checking connectionâ€¦</strong><p>Connecting to SmartWallet.</p> }
+      @if (state === 'connected') { <strong>Connected to SmartWallet</strong><p>The foundation is ready for the next step.</p> }
+      @if (state === 'error') { <strong>Unable to connect</strong><p>SmartWallet is unavailable. Check your connection and try again.</p><button type="button" (click)="checkConnection()">Try again</button> }
+    </section><p><a class="start-link" routerLink="/register">Create an account →</a></p>
+  </main>
+</div>

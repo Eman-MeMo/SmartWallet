@@ -170,4 +170,20 @@ public class SecurityInventoryTests
 
         Assert.True(inspectedModels >= 8, "The scan inspected too few request models to be meaningful.");
     }
+    [Fact]
+    public async Task Read_only_endpoints_never_demand_a_csrf_token()
+    {
+        await using var app = await TestApp.CreateAsync(seedDefaults: false);
+
+        var offenders = Load(app)
+            .Where(e => SafeMethods.Contains(e.Method))
+            .Where(e => e.Metadata.Any(m => m is ValidateAntiForgeryTokenAttribute or AutoValidateAntiforgeryTokenAttribute))
+            .Select(e => $"{e.Key}: " + string.Join(", ", e.Metadata
+                .Where(m => m is ValidateAntiForgeryTokenAttribute or AutoValidateAntiforgeryTokenAttribute)
+                .Select(m => m.GetType().Name)))
+            .ToList();
+
+        Assert.True(offenders.Count == 0,
+            "GET endpoints carry CSRF validation attributes (on the action or on the controller): " + string.Join("; ", offenders));
+    }
 }

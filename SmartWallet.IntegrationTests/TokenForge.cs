@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using SmartWallet.API.Authentication;
 using SmartWallet.Application.Abstractions.Services;
+using System.Security.Cryptography;
 
 namespace SmartWallet.IntegrationTests;
 
@@ -66,7 +67,16 @@ public sealed class TokenForge(TestApp app)
             $"{{\"sub\":\"{userId}\",\"security_stamp_hash\":\"{stampHash}\",\"iss\":\"{Issuer}\",\"aud\":\"{Audience}\",\"exp\":{expires}}}");
         return $"{header}.{payload}.";
     }
-
+    public string Hs512(Guid userId, string stampHash)
+    {
+        static string EncodeJson(string json) => Base64UrlEncoder.Encode(Encoding.UTF8.GetBytes(json));
+        var expires = DateTimeOffset.UtcNow.AddMinutes(15).ToUnixTimeSeconds();
+        var header = EncodeJson("{\"alg\":\"HS512\",\"typ\":\"JWT\"}");
+        var payload = EncodeJson(
+            $"{{\"sub\":\"{userId}\",\"security_stamp_hash\":\"{stampHash}\",\"iss\":\"{Issuer}\",\"aud\":\"{Audience}\",\"exp\":{expires}}}");
+        var signature = HMACSHA512.HashData(Encoding.UTF8.GetBytes(Key), Encoding.UTF8.GetBytes($"{header}.{payload}"));
+        return $"{header}.{payload}.{Base64UrlEncoder.Encode(signature)}";
+    }
     // Flip a character in the middle of a segment: the last character of a base64url string can carry unused bits,
     // so changing it might not change the decoded bytes.
     public static string TamperSignature(string token) => Tamper(token, segment: 2);
