@@ -43,6 +43,10 @@ public static class AuthTestHelper
 
         // The antiforgery token is bound to the identity, so fetch a new one after logging in.
         await RefreshCsrfAsync(client);
+        using var me = await client.GetAsync("/api/auth/me");
+        me.EnsureSuccessStatusCode();
+        var identity = JsonSerializer.Deserialize<JsonElement>(await me.Content.ReadAsStringAsync());
+        client.DefaultRequestHeaders.Add("X-Expected-User-Id", identity.GetProperty("userId").GetString());
         return client;
     }
 

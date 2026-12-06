@@ -68,7 +68,7 @@ public class TokenValidationTests
     private static readonly string[] RejectedKinds =
     [
         "tampered-signature", "tampered-payload", "wrong-key", "expired", "not-yet-valid", "wrong-issuer", "wrong-audience",
-        "alg-none", "hs512-instead-of-hs256", "missing-stamp", "stale-stamp", "unknown-user",
+        "alg-none", "hs512-instead-of-hs256", "hs384-instead-of-hs256", "missing-stamp", "stale-stamp", "unknown-user",
         "subject-not-a-guid", "missing-subject", "garbage", "empty"
     ];
 
@@ -89,7 +89,8 @@ public class TokenValidationTests
             "wrong-issuer" => forge.Custom(id, stamp, issuer: "someone-else"),
             "wrong-audience" => forge.Custom(id, stamp, audience: "someone-else"),
             "alg-none" => forge.AlgNone(id, stamp),
-            "hs512-instead-of-hs256" => forge.Custom(id, stamp, algorithm: Microsoft.IdentityModel.Tokens.SecurityAlgorithms.HmacSha512),
+            "hs512-instead-of-hs256" => forge.Hs512(id, stamp),
+            "hs384-instead-of-hs256" => forge.Custom(id, stamp, algorithm: Microsoft.IdentityModel.Tokens.SecurityAlgorithms.HmacSha384),
             "missing-stamp" => forge.Custom(id, null),
             "stale-stamp" => forge.Custom(id, "stale-" + stamp),
             "unknown-user" => forge.Custom(Guid.NewGuid(), stamp),

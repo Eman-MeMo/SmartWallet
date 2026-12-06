@@ -1,13 +1,19 @@
-<div class="foundation">
-  <aside class="sidebar"><div class="brand"><span>S</span> SmartWallet</div><small>YOUR WALLET, SIMPLIFIED</small></aside>
+<div class="landing">
+  <header class="topbar">
+    <a class="brand" routerLink="/" aria-label="SmartWallet home"><span class="brand-mark">S</span><span>SmartWallet<span class="brand-dot">.</span></span></a>
+    <nav aria-label="Main navigation"><a class="nav-login" routerLink="/login">Log in</a><a class="nav-join" routerLink="/register">Get started <span aria-hidden="true">↗</span></a></nav>
+  </header>
   <main>
-    <p class="eyebrow">WELCOME TO SMARTWALLET</p>
-    <h1>A smarter way to<br><em>manage your money.</em></h1>
-    <p>Simple, secure, and designed around you.</p>
-    <section class="card" aria-live="polite" aria-atomic="true">
-      @if (state === 'loading') { <strong>Checking connectionâ€¦</strong><p>Connecting to SmartWallet.</p> }
-      @if (state === 'connected') { <strong>Connected to SmartWallet</strong><p>The foundation is ready for the next step.</p> }
-      @if (state === 'error') { <strong>Unable to connect</strong><p>SmartWallet is unavailable. Check your connection and try again.</p><button type="button" (click)="checkConnection()">Try again</button> }
-    </section><p><a class="start-link" routerLink="/register">Create an account →</a></p>
-  </main>
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow"><span></span> YOUR MONEY, IN A BETTER PLACE</p>
+        <h1>Make more room<br>for <em>life.</em></h1>
+        <p class="intro">A simpler way to keep track of your money. See your balance, follow your activity, and feel more in control.</p>
+        <div class="hero-actions"><a class="primary" routerLink="/register">Create your wallet <span aria-hidden="true">↗</span></a><a class="secondary" routerLink="/login">Already a member? <strong>Log in →</strong></a></div>
+        <div class="hero-note"><span class="note-icon" aria-hidden="true">✦</span><span>Made for the everyday moments that matter.</span></div>
+      </div>
+      <div class="visual" aria-hidden="true"><div class="visual-orbit orbit-one"></div><div class="visual-orbit orbit-two"></div><div class="visual-label">A LITTLE MORE CLARITY <span>✳</span></div><div class="wallet-preview"><div class="preview-top"><span class="preview-mark">S</span><span>SMARTWALLET</span><span class="preview-spark">✳</span></div><p>YOUR WALLET</p><h2>All yours.<br><em>All in one place.</em></h2><div class="preview-bottom"><span>DESIGNED FOR YOU</span><span>↗</span></div></div><div class="floating-note"><span>↗</span><div><strong>Keep it simple</strong><small>A clearer view of your money</small></div></div><div class="visual-caption">A SMARTER EVERYDAY <span>01 / 03</span></div></div>
+    </section>
+    <section class="features" aria-labelledby="features-title"><div class="features-heading"><div><p class="eyebrow"><span></span> MADE FOR REAL LIFE</p><h2 id="features-title">A little more ease, every day.</h2></div><p>Everything you need to feel at home with your money.</p></div><div class="feature-grid"><article><div class="feature-icon">◈</div><h3>Your balance, clearly</h3><p>Know where your wallet stands at a glance.</p></article><article><div class="feature-icon">↗</div><h3>Move with confidence</h3><p>Keep your wallet activity together in one place.</p></article><article><div class="feature-icon">≋</div><h3>See your activity</h3><p>Look back at your recent transactions whenever you need.</p></article></div></section>
+  </main><footer><a class="footer-brand" routerLink="/">SmartWallet<span>.</span></a><p>A little more clarity for your everyday.</p><a routerLink="/login">Log in →</a></footer>
 </div>

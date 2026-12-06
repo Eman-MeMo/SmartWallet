@@ -1,0 +1,24 @@
+import { TestBed } from '@angular/core/testing';
+import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter, Router } from '@angular/router';
+import { AccountComponent } from './account.component';
+import { SessionService } from '../../core/auth/session.service';
+import { apiInterceptor } from '../../core/interceptors/api.interceptor';
+
+describe('Account settings',()=>{
+ let http:HttpTestingController;let session:SessionService;let navigate:jasmine.Spy;
+ beforeEach(()=>{TestBed.configureTestingModule({imports:[AccountComponent],providers:[provideRouter([]),provideHttpClient(withInterceptors([apiInterceptor])),provideHttpClientTesting()]});http=TestBed.inject(HttpTestingController);session=TestBed.inject(SessionService);session.store.setUser('test-user');navigate=spyOn(TestBed.inject(Router),'navigate').and.resolveTo(true);});
+ afterEach(()=>http.verify());
+ function fixture(){const f=TestBed.createComponent(AccountComponent);f.detectChanges();return f;}
+ function form(f:ReturnType<typeof fixture>){f.componentInstance.form.setValue({currentPassword:'OldPass1!',newPassword:'NewPass2!',confirmPassword:'NewPass2!'});}
+ function start(f:ReturnType<typeof fixture>){form(f);f.componentInstance.changePassword();http.expectOne('/api/auth/csrf').flush({token:'csrf'});return http.expectOne('/api/auth/change-password');}
+ it('validates required fields, minimum length and matching passwords without sending a request',()=>{const f=fixture();f.componentInstance.changePassword();http.expectNone('/api/auth/change-password');f.componentInstance.form.setValue({currentPassword:'x',newPassword:'short',confirmPassword:'other'});f.componentInstance.changePassword();http.expectNone('/api/auth/csrf');expect(f.componentInstance.form.invalid).toBeTrue();});
+ it('sends CSRF and correct body once, blocks duplicates, clears session and redirects on success',()=>{const f=fixture();const req=start(f);expect(req.request.headers.get('X-CSRF-TOKEN')).toBe('csrf');expect(req.request.body).toEqual({currentPassword:'OldPass1!',newPassword:'NewPass2!',confirmPassword:'NewPass2!'});f.componentInstance.changePassword();http.expectNone('/api/auth/change-password');req.flush({message:'Password changed successfully. Please sign in again.'});expect(session.store.userId()).toBeNull();expect(f.componentInstance.form.getRawValue().currentPassword).toBe('');expect(navigate).toHaveBeenCalledWith(['/login'],{queryParams:{reason:'password-changed'}});});
+ it('shows the generic 400 message without blaming a particular password',()=>{const f=fixture();start(f).flush({message:'Current password or new password is invalid.'},{status:400,statusText:'Bad Request'});expect(f.componentInstance.error).toBe('Current password or new password is invalid.');expect(f.componentInstance.uncertain).toBeFalse();});
+ it('handles 429 without claiming success and clears password fields',()=>{const f=fixture();start(f).flush({},{status:429,statusText:'Too Many Requests'});expect(f.componentInstance.error).toContain('Too many requests');expect(f.componentInstance.form.getRawValue().newPassword).toBe('');});
+ it('handles 401 through the existing session interceptor',()=>{const f=fixture();start(f).flush({},{status:401,statusText:'Unauthorized'});expect(session.store.userId()).toBeNull();expect(navigate).toHaveBeenCalledWith(['/login'],{queryParams:{reason:'session'}});});
+ for(const status of [0,408,500])it(`treats error ${status} as uncertain and never retries automatically`,()=>{const f=fixture();const req=start(f);if(status===0)req.error(new ProgressEvent('error'));else req.flush({},{status,statusText:'Error'});f.detectChanges();expect(f.componentInstance.uncertain).toBeTrue();expect(f.nativeElement.textContent).toContain('may already have changed');expect(f.componentInstance.form.getRawValue().newPassword).toBe('');f.componentInstance.changePassword();http.expectNone('/api/auth/change-password');});
+ it('uses the existing logout flow and clears the session after confirmation',()=>{const f=fixture();f.componentInstance.logout();http.expectOne('/api/auth/csrf').flush({token:'csrf'});const req=http.expectOne('/api/auth/logout');expect(req.request.headers.get('X-CSRF-TOKEN')).toBe('csrf');req.flush(null,{status:204,statusText:'No Content'});expect(session.store.userId()).toBeNull();expect(navigate).toHaveBeenCalledWith(['/login']);});
+ it('shows connection failures on logout without claiming sign out succeeded',()=>{const f=fixture();f.componentInstance.logout();http.expectOne('/api/auth/csrf').flush({token:'csrf'});http.expectOne('/api/auth/logout').error(new ProgressEvent('error'));expect(f.componentInstance.logoutError).toContain('Unable to connect');expect(session.store.userId()).toBe('test-user');});
+});

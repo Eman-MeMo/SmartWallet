@@ -25,5 +25,8 @@ export class SessionService {
    }
    return this.check$;
  }
+ changePassword(currentPassword:string,newPassword:string,confirmPassword:string):Observable<void> {
+   return this.http.post<{message:string}>(`${API_BASE}/auth/change-password`,{currentPassword,newPassword,confirmPassword}).pipe(tap(()=>{this.store.clear();this.csrf.clear();}),map(()=>undefined));
+ }
  logout():Observable<void> { return this.http.post<void>(`${API_BASE}/auth/logout`,{}).pipe(tap(()=>{this.store.clear();this.csrf.clear();})); }
 }
